@@ -22,10 +22,8 @@ const mongoURI = process.env.MONGO_URI;
 
 mongoose
   .connect(mongoURI)
-  .then(() =>
-    console.log(`Setting Service Connected to MongoDB at ${mongoURI}`)
-  )
-  .catch((error) => console.error("Error connecting to MongoDB:", error));
+  .then(() => console.log("Setting service connected to MongoDB"))
+  .catch((error) => console.error("Error connecting to MongoDB:", error.name, error.code));
 
 // --- User Schema and Model (should be consistent with auth service) ---
 const userSchema = new mongoose.Schema({
@@ -60,7 +58,7 @@ const settingsSchema = new mongoose.Schema(
       searchIndexing: { type: Boolean, default: true },
     },
   },
-  { timestamps: true }
+  { timestamps: true, versionKey: false }
 );
 
 const Settings = mongoose.model("Settings", settingsSchema);
@@ -94,31 +92,38 @@ app.get("/me", authenticateToken, async (req, res) => {
 });
 
 app.put("/user/change-name", authenticateToken, async (req, res) => {
-  const { username } = req.body;
   const userId = req.user.id;
+  const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
 
   if (!username) {
     return res.status(400).json({ message: "Username is required" });
   }
 
   try {
-    // Find the user and update their username
+    // Look up the current user before updating so the "already set" check
+    // reflects the stored value rather than the freshly updated one.
+    const existingUser = await User.findById(userId).select("-password");
+
+    if (!existingUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    if (existingUser.username === username) {
+      return res.status(400).json({
+        message: "Username already set", user: {
+          id: existingUser._id,
+          username: existingUser.username
+        }
+      });
+    }
+
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { username: username },
-      { new: true }
+      { new: true, runValidators: true }
     ).select("-password");
 
     if (!updatedUser) {
       return res.status(404).json({ message: "User not found" });
-    }
-    if (updatedUser.username === username) {
-      return res.status(400).json({
-        message: "Username already set", user: {
-          id: updatedUser._id,
-          username: updatedUser.username
-        }
-      });
     }
 
     res.json({
@@ -128,6 +133,10 @@ app.put("/user/change-name", authenticateToken, async (req, res) => {
       }
     });
   } catch (error) {
+    console.error("Change name error:", error);
+    if (error.code === 11000) {
+      return res.status(409).json({ message: "Username already taken" });
+    }
     res.status(500).json({ message: "Server error" });
   }
 });
@@ -196,7 +205,11 @@ app.post("/settings/reset", authenticateToken, async (req, res) => {
 });
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok" });
+  const databaseConnected = mongoose.connection.readyState === 1;
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? "ok" : "unavailable",
+    database: databaseConnected ? "connected" : "disconnected",
+  });
 });
 
 app.listen(PORT, () => {

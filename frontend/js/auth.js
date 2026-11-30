@@ -1,14 +1,32 @@
 const loginForm = document.getElementById("login-form");
 const signupForm = document.getElementById("signup-form");
 
+async function readJsonResponse(response) {
+  const body = await response.text();
+  let data;
+
+  try {
+    data = JSON.parse(body);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error(`Invalid server response (HTTP ${response.status})`);
+    }
+    throw error;
+  }
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`Invalid server response (HTTP ${response.status})`);
+  }
+
+  return data;
+}
+
 if (loginForm) {
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const email = e.target.email.value;
     const password = e.target.password.value;
-    const feedbackEl = document.querySelector(".form-feedback");
-    if (feedbackEl) feedbackEl.remove();
 
     try {
       const res = await fetch("/auth/login", {
@@ -16,24 +34,26 @@ if (loginForm) {
         headers: {
           "Content-Type": "application/json",
         },
-        credentials: "include", // Required for cookies to be sent/received
+        credentials: "include",
         body: JSON.stringify({ email, password }),
       });
 
-      const data = await res.json();
+      const data = await readJsonResponse(res);
 
       if (!res.ok) {
         throw new Error(data.message || "Login failed");
       }
 
-      // Token is set as httpOnly cookie by backend - no need to store in localStorage
-      // Redirect to dashboard
-      window.location.href = "/dashboard.html";
+      if (window.toast) {
+        window.toast.success("Login successful!", "Welcome back");
+      }
+      setTimeout(() => {
+        window.location.href = "/dashboard.html";
+      }, 500);
     } catch (error) {
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback error";
-      feedback.textContent = error.message;
-      loginForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.error(error.message, "Login Failed");
+      }
     }
   });
 }
@@ -46,8 +66,13 @@ if (signupForm) {
     const email = e.target.email.value;
     const password = e.target.password.value;
     const confirmPassword = e.target.confirmPassword.value;
-    const feedbackEl = document.querySelector(".form-feedback");
-    if (feedbackEl) feedbackEl.remove();
+
+    if (password !== confirmPassword) {
+      if (window.toast) {
+        window.toast.error("Passwords do not match", "Registration Failed");
+      }
+      return;
+    }
 
     try {
       const res = await fetch("/auth/signup", {
@@ -55,23 +80,26 @@ if (signupForm) {
         headers: {
           "Content-Type": "application/json",
         },
-        credentials: "include", // NOt required
+        credentials: "include",
         body: JSON.stringify({ username, email, password, confirmPassword }),
       });
 
-      const data = await res.json();
+      const data = await readJsonResponse(res);
 
       if (!res.ok) {
         throw new Error(data.message || "Registration failed");
       }
 
-      // Redirect to login page on success
-      window.location.href = "/login.html";
+      if (window.toast) {
+        window.toast.success("Account created successfully!", "Welcome to MicroSec");
+      }
+      setTimeout(() => {
+        window.location.href = "/login.html";
+      }, 1000);
     } catch (error) {
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback error";
-      feedback.textContent = error.message;
-      signupForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.error(error.message, "Registration Failed");
+      }
     }
   });
 }
@@ -83,8 +111,6 @@ if (forgotPasswordForm) {
     e.preventDefault();
 
     const email = e.target.email.value;
-    const feedbackEl = document.querySelector(".form-feedback");
-    if (feedbackEl) feedbackEl.remove();
 
     try {
       const res = await fetch("/auth/password-reset/request", {
@@ -94,22 +120,20 @@ if (forgotPasswordForm) {
         body: JSON.stringify({ email }),
       });
 
-      const data = await res.json();
+      const data = await readJsonResponse(res);
 
       if (!res.ok) {
         throw new Error(data.message || "Request failed");
       }
 
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback success";
-      feedback.textContent = "If that email exists, a reset link has been sent.";
-      forgotPasswordForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.success("If that email exists, a reset link has been sent.", "Check Your Email");
+      }
       e.target.reset();
     } catch (error) {
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback error";
-      feedback.textContent = error.message;
-      forgotPasswordForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.error(error.message, "Request Failed");
+      }
     }
   });
 }
@@ -131,22 +155,18 @@ if (resetPasswordForm) {
     const password = e.target.password.value;
     const confirmPassword = e.target.confirmPassword.value;
     const token = e.target.token.value;
-    const feedbackEl = document.querySelector(".form-feedback");
-    if (feedbackEl) feedbackEl.remove();
 
     if (password !== confirmPassword) {
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback error";
-      feedback.textContent = "Passwords do not match";
-      resetPasswordForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.error("Passwords do not match", "Reset Failed");
+      }
       return;
     }
 
     if (!token) {
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback error";
-      feedback.textContent = "Missing reset token";
-      resetPasswordForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.error("Missing reset token", "Reset Failed");
+      }
       return;
     }
 
@@ -158,18 +178,22 @@ if (resetPasswordForm) {
         body: JSON.stringify({ token, password, confirmPassword }),
       });
 
-      const data = await res.json();
+      const data = await readJsonResponse(res);
 
       if (!res.ok) {
         throw new Error(data.message || "Reset failed");
       }
 
-      window.location.href = "/login.html?reset=success";
+      if (window.toast) {
+        window.toast.success("Password reset successfully. Please login with your new password.", "Success");
+      }
+      setTimeout(() => {
+        window.location.href = "/login.html?reset=success";
+      }, 1000);
     } catch (error) {
-      const feedback = document.createElement("p");
-      feedback.className = "form-feedback error";
-      feedback.textContent = error.message;
-      resetPasswordForm.prepend(feedback);
+      if (window.toast) {
+        window.toast.error(error.message, "Reset Failed");
+      }
     }
   });
 }
@@ -177,10 +201,8 @@ if (resetPasswordForm) {
 if (loginForm) {
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get("reset") === "success") {
-    const feedback = document.createElement("p");
-    feedback.className = "form-feedback success";
-    feedback.textContent = "Password reset successfully. Please login with your new password.";
-    loginForm.prepend(feedback);
+    if (window.toast) {
+      window.toast.success("Password reset successfully. Please login with your new password.", "Success");
+    }
   }
 }
-

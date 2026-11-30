@@ -1,15 +1,13 @@
-# Frontend Dockerfile - Nginx to serve static files
 FROM nginx:alpine
 
-# Copy static files to nginx html directory
-COPY . /usr/share/nginx/html
+ENV NGINX_ENVSUBST_FILTER='^(AUTH_SERVICE_HOSTPORT|SETTINGS_SERVICE_HOSTPORT|NOTIFICATION_SERVICE_HOSTPORT|UPLOAD_SERVICE_HOSTPORT)$'
 
-# Copy custom nginx config (optional, for SPA routing)
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY frontend/*.html /usr/share/nginx/html/
+COPY frontend/css/ /usr/share/nginx/html/css/
+COPY frontend/js/ /usr/share/nginx/html/js/
+COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
 
-# Expose port 80
 EXPOSE 80
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD wget -qO- http://localhost/health || exit 1
+  CMD wget -qO- http://127.0.0.1:80/health >/dev/null || exit 1

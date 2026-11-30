@@ -15,7 +15,7 @@
   "type": "commonjs",
   "main": "authController.js",
   "scripts": {
-    "test": "nodemon authController",
+    "dev": "nodemon authController.js",
     "start": "node authController.js"
   },
   "dependencies": {

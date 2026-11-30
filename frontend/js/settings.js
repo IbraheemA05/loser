@@ -12,8 +12,8 @@
 // =====================
 // Configuration
 // =====================
-// Use relative URL - nginx proxies /settings/* to settings-service:4000
-const API_BASE_URL = '/settings';
+// Use a dedicated API prefix so the settings API proxy cannot match /settings.html.
+const API_BASE_URL = '/api/settings';
 
 // DOM Elements Cache
 const elements = {
@@ -65,6 +65,18 @@ const elements = {
 
     // Logout
     logoutBtn: document.getElementById('logout-btn'),
+
+    // Dark Mode Toggle
+    darkModeToggle: document.getElementById('dark-mode-toggle'),
+
+    // Mobile Menu
+    mobileMenuBtn: document.getElementById('mobile-menu-btn'),
+    sidebar: document.querySelector('.sidebar'),
+    sidebarOverlay: document.getElementById('sidebar-overlay'),
+
+    // Search
+    searchInput: document.querySelector('.search-bar input'),
+    searchResults: document.getElementById('search-results'),
 };
 
 // =====================
@@ -116,12 +128,19 @@ async function apiRequest(endpoint, options = {}) {
 function showMessage(element, message, type = 'error') {
     if (!element) return;
 
-    element.textContent = message;
-    element.className = `form-message visible ${type}`;
+    // Use toast system if available
+    if (window.toast) {
+        const titles = { success: 'Success', error: 'Error', warning: 'Warning', info: 'Info' };
+        window.toast[type](message, titles[type] || 'Info');
+    } else {
+        // Fallback to inline message
+        element.textContent = message;
+        element.className = `form-message visible ${type}`;
 
-    // Auto-hide success messages
-    if (type === 'success') {
-        setTimeout(() => hideMessage(element), 5000);
+        // Auto-hide success messages
+        if (type === 'success') {
+            setTimeout(() => hideMessage(element), 5000);
+        }
     }
 }
 
@@ -208,27 +227,66 @@ function updatePasswordStrength(password) {
 // Tab Navigation
 // =====================
 
+function switchTab(targetTab) {
+    const targetTabId = targetTab.getAttribute('data-tab');
+
+    // Update tab buttons
+    elements.tabs.forEach((t) => {
+        t.classList.remove('active');
+        t.setAttribute('aria-selected', 'false');
+    });
+    targetTab.classList.add('active');
+    targetTab.setAttribute('aria-selected', 'true');
+
+    // Update sections
+    elements.sections.forEach((section) => {
+        section.classList.remove('active');
+        if (section.id === targetTabId) {
+            section.classList.add('active');
+        }
+    });
+
+    // Clear any messages when switching tabs
+    hideMessage(elements.usernameMessage);
+    hideMessage(elements.passwordMessage);
+    hideMessage(elements.resetMessage);
+}
+
 function initTabs() {
     elements.tabs.forEach((tab) => {
         tab.addEventListener('click', () => {
-            const targetTabId = tab.getAttribute('data-tab');
+            switchTab(tab);
+        });
 
-            // Update tab buttons
-            elements.tabs.forEach((t) => t.classList.remove('active'));
-            tab.classList.add('active');
-
-            // Update sections
-            elements.sections.forEach((section) => {
-                section.classList.remove('active');
-                if (section.id === targetTabId) {
-                    section.classList.add('active');
-                }
-            });
-
-            // Clear any messages when switching tabs
-            hideMessage(elements.usernameMessage);
-            hideMessage(elements.passwordMessage);
-            hideMessage(elements.resetMessage);
+        // Keyboard navigation for tabs
+        tab.addEventListener('keydown', (e) => {
+            const tabsArray = Array.from(elements.tabs);
+            const currentIndex = tabsArray.indexOf(tab);
+            
+            switch (e.key) {
+                case 'ArrowRight':
+                    e.preventDefault();
+                    const nextIndex = (currentIndex + 1) % tabsArray.length;
+                    tabsArray[nextIndex].focus();
+                    switchTab(tabsArray[nextIndex]);
+                    break;
+                case 'ArrowLeft':
+                    e.preventDefault();
+                    const prevIndex = (currentIndex - 1 + tabsArray.length) % tabsArray.length;
+                    tabsArray[prevIndex].focus();
+                    switchTab(tabsArray[prevIndex]);
+                    break;
+                case 'Home':
+                    e.preventDefault();
+                    tabsArray[0].focus();
+                    switchTab(tabsArray[0]);
+                    break;
+                case 'End':
+                    e.preventDefault();
+                    tabsArray[tabsArray.length - 1].focus();
+                    switchTab(tabsArray[tabsArray.length - 1]);
+                    break;
+            }
         });
     });
 }
@@ -439,14 +497,6 @@ function initPasswordToggles() {
 // Reset Settings
 // =====================
 
-function showResetConfirmation() {
-    pendingAction = 'reset';
-    elements.modalTitle.textContent = 'Reset Settings';
-    elements.modalMessage.textContent =
-        'Are you sure you want to reset all your settings to default values? This action cannot be undone.';
-    elements.confirmModal.classList.add('active');
-}
-
 async function handleResetSettings() {
     hideModal();
     setButtonLoading(elements.resetSettingsBtn, true);
@@ -474,6 +524,35 @@ async function handleResetSettings() {
 // Modal Management
 // =====================
 
+let lastFocusedElement = null;
+
+function trapFocus(element) {
+    const focusableElements = element.querySelectorAll(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    const firstElement = focusableElements[0];
+    const lastElement = focusableElements[focusableElements.length - 1];
+
+    function handleTabKey(e) {
+        if (e.key !== 'Tab') return;
+
+        if (e.shiftKey) {
+            if (document.activeElement === firstElement) {
+                e.preventDefault();
+                lastElement.focus();
+            }
+        } else {
+            if (document.activeElement === lastElement) {
+                e.preventDefault();
+                firstElement.focus();
+            }
+        }
+    }
+
+    element.addEventListener('keydown', handleTabKey);
+    return handleTabKey;
+}
+
 function initModal() {
     elements.modalCancelBtn.addEventListener('click', hideModal);
     elements.modalConfirmBtn.addEventListener('click', handleModalConfirm);
@@ -493,9 +572,35 @@ function initModal() {
     });
 }
 
+function showResetConfirmation() {
+    pendingAction = 'reset';
+    elements.modalTitle.textContent = 'Reset Settings';
+    elements.modalMessage.textContent =
+        'Are you sure you want to reset all your settings to default values? This action cannot be undone.';
+    elements.confirmModal.classList.add('active');
+    
+    // Trap focus and focus first element
+    lastFocusedElement = document.activeElement;
+    const handleTabKey = trapFocus(elements.confirmModal.querySelector('.modal-dialog'));
+    elements.confirmModal._trapFocusHandler = handleTabKey;
+    elements.modalCancelBtn.focus();
+}
+
 function hideModal() {
     elements.confirmModal.classList.remove('active');
     pendingAction = null;
+    
+    // Remove focus trap
+    if (elements.confirmModal._trapFocusHandler) {
+        elements.confirmModal.querySelector('.modal-dialog').removeEventListener('keydown', elements.confirmModal._trapFocusHandler);
+        elements.confirmModal._trapFocusHandler = null;
+    }
+    
+    // Restore focus
+    if (lastFocusedElement) {
+        lastFocusedElement.focus();
+        lastFocusedElement = null;
+    }
 }
 
 function handleModalConfirm() {
@@ -539,6 +644,101 @@ function initEventListeners() {
 }
 
 // =====================
+// Dark Mode Toggle
+// =====================
+
+function initDarkModeToggle() {
+    const toggle = elements.darkModeToggle;
+    if (!toggle) return;
+
+    // Enable the toggle (it was disabled in HTML)
+    toggle.disabled = false;
+
+    // Default to the light theme unless the user has explicitly selected dark mode.
+    const savedTheme = localStorage.getItem('theme');
+    const isDark = savedTheme === 'dark';
+
+    // Apply initial theme
+    if (isDark) {
+        document.documentElement.classList.remove('light-mode');
+        document.body.classList.remove('light-mode');
+        toggle.checked = true;
+    } else {
+        document.documentElement.classList.add('light-mode');
+        document.body.classList.add('light-mode');
+        toggle.checked = false;
+    }
+
+    // Listen for toggle changes
+    toggle.addEventListener('change', () => {
+        if (toggle.checked) {
+            document.documentElement.classList.remove('light-mode');
+            document.body.classList.remove('light-mode');
+            localStorage.setItem('theme', 'dark');
+        } else {
+            document.documentElement.classList.add('light-mode');
+            document.body.classList.add('light-mode');
+            localStorage.setItem('theme', 'light');
+        }
+    });
+
+}
+
+// =====================
+// Mobile Menu
+// =====================
+
+function setupMobileMenu() {
+    const { mobileMenuBtn, sidebar, sidebarOverlay } = elements;
+    if (!mobileMenuBtn || !sidebar || !sidebarOverlay) return;
+
+    mobileMenuBtn.addEventListener('click', () => {
+        const isOpen = sidebar.classList.toggle('open');
+        sidebarOverlay.classList.toggle('active', isOpen);
+        mobileMenuBtn.setAttribute('aria-expanded', isOpen);
+        mobileMenuBtn.innerHTML = isOpen ? '<i class="fa-solid fa-xmark"></i>' : '<i class="fa-solid fa-bars"></i>';
+        
+        // Trap focus in sidebar when open
+        if (isOpen) {
+            const firstNavItem = sidebar.querySelector('.nav-item');
+            if (firstNavItem) firstNavItem.focus();
+        }
+    });
+
+    // Close on overlay click
+    sidebarOverlay.addEventListener('click', () => {
+        closeMobileMenu();
+    });
+
+    // Close on Escape
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+            closeMobileMenu();
+        }
+    });
+
+    // Close when clicking a nav item on mobile
+    const navItems = sidebar.querySelectorAll('.nav-item');
+    navItems.forEach(item => {
+        item.addEventListener('click', () => {
+            if (window.innerWidth <= 768) {
+                closeMobileMenu();
+            }
+        });
+    });
+}
+
+function closeMobileMenu() {
+    const { mobileMenuBtn, sidebar, sidebarOverlay } = elements;
+    if (!mobileMenuBtn || !sidebar || !sidebarOverlay) return;
+    sidebar.classList.remove('open');
+    sidebarOverlay.classList.remove('active');
+    mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    mobileMenuBtn.innerHTML = '<i class="fa-solid fa-bars"></i>';
+    mobileMenuBtn.focus();
+}
+
+// =====================
 // Initialization
 // =====================
 
@@ -547,6 +747,9 @@ function init() {
     initPasswordToggles();
     initModal();
     initEventListeners();
+    initDarkModeToggle();
+    setupMobileMenu();
+    setupSearch();
 
     // Load initial data
     loadProfile();
@@ -557,4 +760,156 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {
     init();
+}
+
+// Search Functionality for Settings
+function setupSearch() {
+    const { searchInput, searchResults } = elements;
+    if (!searchInput || !searchResults) return;
+
+    const searchData = [
+        { type: 'tab', title: 'Profile', description: 'View and edit your profile information', section: 'Settings', icon: 'fa-solid fa-user-circle', action: () => switchTabById('profile-tab') },
+        { type: 'tab', title: 'Security', description: 'Change password and security settings', section: 'Settings', icon: 'fa-solid fa-shield-alt', action: () => switchTabById('security-tab') },
+        { type: 'tab', title: 'Preferences', description: 'Manage notifications and appearance', section: 'Settings', icon: 'fa-solid fa-sliders', action: () => switchTabById('preferences-tab') },
+        { type: 'action', title: 'Change Username', description: 'Update your display name', section: 'Profile', icon: 'fa-solid fa-edit', action: () => { switchTabById('profile-tab'); focusElement('#new-username'); } },
+        { type: 'action', title: 'Change Password', description: 'Update your account password', section: 'Security', icon: 'fa-solid fa-key', action: () => { switchTabById('security-tab'); focusElement('#new-password'); } },
+        { type: 'action', title: 'Reset Settings', description: 'Restore all preferences to defaults', section: 'Preferences', icon: 'fa-solid fa-rotate-left', action: () => { switchTabById('preferences-tab'); focusElement('#reset-settings-btn'); } },
+        { type: 'action', title: 'Logout', description: 'Sign out of your account', section: 'Account', icon: 'fa-solid fa-right-from-bracket', action: () => handleLogout() }
+    ];
+
+    let selectedIndex = -1;
+
+    function filterResults(query) {
+        const lowerQuery = query.toLowerCase().trim();
+        if (!lowerQuery) return searchData;
+        
+        return searchData.filter(item => 
+            item.title.toLowerCase().includes(lowerQuery) ||
+            item.description.toLowerCase().includes(lowerQuery) ||
+            item.section.toLowerCase().includes(lowerQuery)
+        );
+    }
+
+    function renderResults(results) {
+        if (results.length === 0) {
+            searchResults.innerHTML = '<div class="search-no-results">No results found</div>';
+            return;
+        }
+
+        searchResults.innerHTML = results.map((item, index) => `
+            <div class="search-result-item" role="option" data-index="${index}" tabindex="-1">
+                <div class="search-result-icon">
+                    <i class="${item.icon}"></i>
+                </div>
+                <div class="search-result-content">
+                    <div class="search-result-title">${item.title}</div>
+                    <div class="search-result-desc">${item.description}</div>
+                </div>
+                <span class="search-result-section">${item.section}</span>
+            </div>
+        `).join('');
+
+        searchResults.querySelectorAll('.search-result-item').forEach((el, index) => {
+            el.addEventListener('click', () => {
+                selectedIndex = index;
+                results[index].action();
+                closeSearch();
+            });
+        });
+    }
+
+    function highlightSelection(results) {
+        searchResults.querySelectorAll('.search-result-item').forEach((el, index) => {
+            if (index === selectedIndex) {
+                el.classList.add('focused');
+                el.scrollIntoView({ block: 'nearest' });
+            } else {
+                el.classList.remove('focused');
+            }
+        });
+    }
+
+    function closeSearch() {
+        searchResults.style.display = 'none';
+        searchResults.innerHTML = '';
+        selectedIndex = -1;
+        if (searchInput) searchInput.setAttribute('aria-expanded', 'false');
+    }
+
+    function switchTabById(tabId) {
+        const tab = document.querySelector(`.settings-tab[data-tab="${tabId}"]`);
+        if (tab) tab.click();
+    }
+
+    function focusElement(selector) {
+        setTimeout(() => {
+            const el = document.querySelector(selector);
+            if (el) el.focus();
+        }, 100);
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener('input', (e) => {
+            const query = e.target.value;
+            const results = filterResults(query);
+            
+            if (results.length > 0) {
+                renderResults(results);
+                searchResults.style.display = 'block';
+                searchInput.setAttribute('aria-expanded', 'true');
+                selectedIndex = -1;
+            } else {
+                closeSearch();
+            }
+        });
+
+        searchInput.addEventListener('focus', () => {
+            if (searchInput.value.trim()) {
+                const results = filterResults(searchInput.value);
+                if (results.length > 0) {
+                    renderResults(results);
+                    searchResults.style.display = 'block';
+                    searchInput.setAttribute('aria-expanded', 'true');
+                }
+            }
+        });
+
+        searchInput.addEventListener('keydown', (e) => {
+            const results = filterResults(searchInput.value);
+            
+            switch (e.key) {
+                case 'ArrowDown':
+                    e.preventDefault();
+                    if (selectedIndex < results.length - 1) {
+                        selectedIndex++;
+                        highlightSelection(results);
+                    }
+                    break;
+                case 'ArrowUp':
+                    e.preventDefault();
+                    if (selectedIndex > 0) {
+                        selectedIndex--;
+                        highlightSelection(results);
+                    }
+                    break;
+                case 'Enter':
+                    e.preventDefault();
+                    if (selectedIndex >= 0 && results[selectedIndex]) {
+                        results[selectedIndex].action();
+                        closeSearch();
+                    }
+                    break;
+                case 'Escape':
+                    closeSearch();
+                    searchInput.blur();
+                    break;
+            }
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (searchInput && !searchInput.contains(e.target) && !searchResults.contains(e.target)) {
+            closeSearch();
+        }
+    });
 }

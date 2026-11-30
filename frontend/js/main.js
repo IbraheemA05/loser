@@ -8,23 +8,28 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
    THEME CONFIG
 ====================== */
 const theme = {
-  primary: 0x00f2ff,   // Cyan
-  secondary: 0x7000ff, // Purple
-  accent: 0xff0055,    // Pink/Red
-  success: 0x00ff9d,   // Green
-  warning: 0xffaa00,   // Orange
-  dark: 0x05070a,      // Background
-  grid: 0x1a2030       // Grid Color
+  primary: 0x4f46e5,
+  secondary: 0x0891b2,
+  accent: 0xe11d48,
+  success: 0x059669,
+  warning: 0xd97706,
+  grid: 0xe2e8f0
 };
 
 /* ======================
    SCENE SETUP
 ====================== */
+const sceneContainer = document.querySelector(".hero-visual");
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(theme.dark);
-scene.fog = new THREE.FogExp2(theme.dark, 0.015);
+scene.background = new THREE.Color(0xf8faff);
+scene.fog = new THREE.Fog(0xf8faff, 55, 125);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(
+  55,
+  sceneContainer.clientWidth / sceneContainer.clientHeight,
+  0.1,
+  1000
+);
 camera.position.set(0, 20, 40);
 
 const renderer = new THREE.WebGLRenderer({
@@ -32,8 +37,8 @@ const renderer = new THREE.WebGLRenderer({
   antialias: true,
   alpha: true
 });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(sceneContainer.clientWidth, sceneContainer.clientHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.toneMapping = THREE.ReinhardToneMapping;
 
 /* ======================
@@ -44,6 +49,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.05;
 controls.maxDistance = 80;
 controls.minDistance = 15;
+controls.enablePan = false;
 controls.autoRotate = true;
 controls.autoRotateSpeed = 0.3;
 
@@ -54,12 +60,12 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  1.5, 0.4, 0.85
+  new THREE.Vector2(sceneContainer.clientWidth, sceneContainer.clientHeight),
+  0.18, 0.3, 0.78
 );
-bloomPass.threshold = 0.2;
-bloomPass.strength = 1.0;
-bloomPass.radius = 0.5;
+bloomPass.threshold = 0.72;
+bloomPass.strength = 0.18;
+bloomPass.radius = 0.3;
 composer.addPass(bloomPass);
 
 /* ======================
@@ -81,7 +87,7 @@ const particlesMat = new THREE.PointsMaterial({
   size: 0.08,
   color: theme.primary,
   transparent: true,
-  opacity: 0.5,
+  opacity: 0.18,
   blending: THREE.AdditiveBlending
 });
 const particlesMesh = new THREE.Points(particlesGeo, particlesMat);
@@ -132,9 +138,9 @@ entryPoint.userData = {
   color: theme.primary,
   info: {
     container: "api-gateway",
-    port: "80:80",
+    port: "127.0.0.1:8080:80",
     network: "external-net",
-    depends: "All Services",
+    depends: "All API services",
     health: "HTTP /health"
   }
 };
@@ -150,10 +156,10 @@ const serviceConfigs = [
     color: theme.success,
     info: {
       container: "frontend",
-      port: "8080:80",
+      port: "127.0.0.1:8080:80",
       network: "external-net",
-      depends: "None",
-      health: "Static Files"
+      depends: "Auth, settings, notification, upload",
+      health: "HTTP /health"
     }
   },
   { 
@@ -162,10 +168,10 @@ const serviceConfigs = [
     color: theme.accent,
     info: {
       container: "auth-service",
-      port: "3000:3000",
+      port: "127.0.0.1:3001:3000",
       network: "external-net, internal-net",
       depends: "mongo",
-      health: "http://localhost:3000/health"
+      health: "/auth/health"
     }
   },
   { 
@@ -173,11 +179,11 @@ const serviceConfigs = [
     geometry: new THREE.CylinderGeometry(1.5, 1.5, 4, 16), 
     color: theme.warning,
     info: {
-      container: "auth-mongo",
-      port: "27018:27017",
+      container: "mongo",
+      port: "127.0.0.1:27017:27017",
       network: "internal-net",
       depends: "None",
-      health: "mongosh ping"
+      health: "MongoDB ping"
     }
   },
   { 
@@ -186,10 +192,34 @@ const serviceConfigs = [
     color: theme.secondary,
     info: {
       container: "settings-service",
-      port: "4000:4000",
+      port: "127.0.0.1:4000:4000",
       network: "internal-net, external-net",
-      depends: "auth-service, mongo",
-      health: "http://localhost:4000/health"
+      depends: "mongo",
+      health: "/api/settings/health"
+    }
+  },
+  {
+    name: "Notification Service",
+    geometry: new THREE.DodecahedronGeometry(1.8),
+    color: theme.warning,
+    info: {
+      container: "notification-service",
+      port: "127.0.0.1:5000:5000",
+      network: "internal-net, external-net",
+      depends: "mongo",
+      health: "/api/notifications/health"
+    }
+  },
+  {
+    name: "Upload Service",
+    geometry: new THREE.IcosahedronGeometry(1.8),
+    color: theme.primary,
+    info: {
+      container: "upload-service",
+      port: "127.0.0.1:6000:6000",
+      network: "internal-net, external-net",
+      depends: "mongo",
+      health: "/api/uploads/health"
     }
   }
 ];
@@ -257,9 +287,9 @@ let packetDirection = 1; // 1 = outward, -1 = inward
 /* ======================
    LIGHTING
 ====================== */
-scene.add(new THREE.AmbientLight(0x111122, 0.8));
+scene.add(new THREE.AmbientLight(0xffffff, 1.5));
 
-const mainLight = new THREE.PointLight(theme.primary, 2, 100);
+const mainLight = new THREE.PointLight(theme.primary, 1, 100);
 mainLight.position.set(0, 30, 0);
 scene.add(mainLight);
 
@@ -279,10 +309,21 @@ function resetAutoRotate() {
   }, 4000);
 }
 
-window.addEventListener('mousemove', (event) => {
-  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+renderer.domElement.addEventListener('pointermove', (event) => {
+  const bounds = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+  mouse.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
   resetAutoRotate();
+});
+
+renderer.domElement.addEventListener('pointerleave', () => {
+  mouse.set(3, 3);
+  document.body.style.cursor = 'default';
+  if (hoveredNode) {
+    hoveredNode.children[0].material.emissiveIntensity = 0.5;
+    hoveredNode.scale.setScalar(1);
+    hoveredNode = null;
+  }
 });
 
 function updateHover() {
@@ -325,8 +366,39 @@ const modalNetwork = document.getElementById('modal-network');
 const modalDepends = document.getElementById('modal-depends');
 const modalHealth = document.getElementById('modal-health');
 
+let lastFocusedElement = null;
+
+function trapFocus(element) {
+  const focusableElements = element.querySelectorAll(
+    'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+  );
+  const firstElement = focusableElements[0];
+  const lastElement = focusableElements[focusableElements.length - 1];
+
+  function handleTabKey(e) {
+    if (e.key !== 'Tab') return;
+
+    if (e.shiftKey) {
+      if (document.activeElement === firstElement) {
+        e.preventDefault();
+        lastElement.focus();
+      }
+    } else {
+      if (document.activeElement === lastElement) {
+        e.preventDefault();
+        firstElement.focus();
+      }
+    }
+  }
+
+  element.addEventListener('keydown', handleTabKey);
+  return handleTabKey;
+}
+
 function showServiceModal(serviceData) {
   const { name, color, info } = serviceData;
+  
+  lastFocusedElement = document.activeElement;
   
   modalTitle.textContent = name;
   modalIcon.style.background = `#${color.toString(16).padStart(6, '0')}`;
@@ -339,10 +411,27 @@ function showServiceModal(serviceData) {
   modalHealth.textContent = info.health;
   
   modal.classList.add('active');
+  
+  // Trap focus and focus first element
+  const handleTabKey = trapFocus(modal.querySelector('.modal-content'));
+  modal._trapFocusHandler = handleTabKey;
+  modalClose.focus();
 }
 
 function hideModal() {
   modal.classList.remove('active');
+  
+  // Remove focus trap
+  if (modal._trapFocusHandler) {
+    modal.querySelector('.modal-content').removeEventListener('keydown', modal._trapFocusHandler);
+    modal._trapFocusHandler = null;
+  }
+  
+  // Restore focus
+  if (lastFocusedElement) {
+    lastFocusedElement.focus();
+    lastFocusedElement = null;
+  }
 }
 
 // Close modal events
@@ -355,7 +444,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Click on 3D objects
-window.addEventListener('click', () => {
+renderer.domElement.addEventListener('click', () => {
   if (hoveredNode && hoveredNode.userData) {
     showServiceModal(hoveredNode.userData);
   }
@@ -428,13 +517,16 @@ function animate() {
 
   // Update JWT tooltip
   const screenPos = packet.position.clone().project(camera);
-  const x = (screenPos.x * 0.5 + 0.5) * window.innerWidth;
-  const y = (-screenPos.y * 0.5 + 0.5) * window.innerHeight;
+  const bounds = renderer.domElement.getBoundingClientRect();
+  const x = (screenPos.x * 0.5 + 0.5) * bounds.width;
+  const y = (-screenPos.y * 0.5 + 0.5) * bounds.height;
 
   if (packetProgress > 0.1 && packetProgress < 0.9) {
     jwtTooltip.style.display = "block";
-    jwtTooltip.style.left = `${x}px`;
-    jwtTooltip.style.top = `${y}px`;
+    const tooltipWidth = jwtTooltip.offsetWidth || 220;
+    const tooltipHeight = jwtTooltip.offsetHeight || 120;
+    jwtTooltip.style.left = `${Math.max(12, Math.min(x + 12, bounds.width - tooltipWidth - 12))}px`;
+    jwtTooltip.style.top = `${Math.max(68, Math.min(y + 12, bounds.height - tooltipHeight - 12))}px`;
     jwtHeaderEl.textContent = `H: ${demoJWT.header.substring(0, 8)}...`;
     jwtPayloadEl.textContent = `P: ${demoJWT.payload.substring(0, 10)}...`;
     jwtSignatureEl.textContent = `S: ${demoJWT.signature.substring(0, 8)}...`;
@@ -454,9 +546,18 @@ animate();
    RESIZE
 ====================== */
 window.addEventListener("resize", () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  bloomPass.resolution.set(window.innerWidth, window.innerHeight);
+  resizeScene();
 });
+
+const resizeObserver = new ResizeObserver(resizeScene);
+resizeObserver.observe(sceneContainer);
+
+function resizeScene() {
+  const { clientWidth, clientHeight } = sceneContainer;
+  if (!clientWidth || !clientHeight) return;
+  camera.aspect = clientWidth / clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(clientWidth, clientHeight);
+  composer.setSize(clientWidth, clientHeight);
+  bloomPass.resolution.set(clientWidth, clientHeight);
+}

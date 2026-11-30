@@ -5,20 +5,21 @@ This document provides essential information for agentic coding assistants worki
 ## Build, Lint, and Test Commands
 
 ### Development Commands
-- **Start all services**: `npm run dev` (runs `server`, `frontend`, `client`, `notification`, `upload` concurrently)
-- **Start auth service only**: `npm run server` (runs `npm run test --prefix auth`)
-- **Start setting service only**: `npm run client` (runs `npm run dev --prefix setting`)
+- **Start all services in containers**: `docker compose up --build --wait`
+- **Start all services directly**: `npm run dev` (requires dependencies installed in each service and a host-reachable MongoDB URI)
+- **Start auth service only**: `npm run server`
+- **Start setting service only**: `npm run client`
 - **Start frontend**: `npm run frontend` (runs `live-server`)
 
 ### Individual Service Commands & Tests
 
-**Note on Testing**: This project currently **does not have an automated unit test suite** (no Jest/Mocha).
-- `npm run test` in `/auth` actually runs the server with `nodemon`, it is NOT a test runner.
-- **To run a single test**: You must currently verify changes manually or create a temporary script (e.g., using `fetch` or `axios`) to hit the endpoints.
+**Tests**: The root `npm test` command uses Node's built-in test runner. It requires the Compose stack and local MongoDB to be running; it checks health/readiness, malformed JSON, signup/login, settings, notifications, and uploads.
+- **Run migrations**: `MONGO_URI=mongodb://127.0.0.1:27017/microservices MONGO_DB_NAME=microservices npm run migrate`
+- `db/migrate.js` requires explicit environment variables and does not load a root `.env`; migrations are recorded and safe to rerun.
 - **To lint**: No linter is configured. Follow the code style below strictly.
 
 #### Auth Service (`/auth`)
-- **Run (Dev)**: `npm run test` (watch mode)
+- **Run (Dev)**: `npm run dev` (watch mode)
 - **Run (Prod)**: `npm run start`
 - **Port**: 3000
 
@@ -32,8 +33,9 @@ This document provides essential information for agentic coding assistants worki
 - **Port**: 8080 (default)
 
 ### Database
-- **Migrations**: `node db/migrate.js`
-- **Connection**: Requires `MONGO_URI` in `.env`.
+- **Migrations**: `npm run migrate` with `MONGO_URI` set explicitly.
+- **Connection**: Services require `MONGO_URI`; health checks report unavailable until MongoDB is connected.
+- **Compose**: Uses local-only defaults and `.env.example`; ignored service `.env` files are not overlaid automatically.
 
 ## Code Style Guidelines
 
@@ -91,6 +93,7 @@ const userSchema = new mongoose.Schema({
 - `JWT_SECRET`: Secret for tokens.
 - `NODE_ENV`: `development` or `production`.
 - `PORT`: Service port (3000/4000).
+- Never inspect, print, or commit local `.env` files. Use `.env.example` for safe placeholders and secret stores for real credentials.
 
 ## Service Overview & API Endpoints
 
@@ -126,13 +129,7 @@ Handles file uploads and processing.
 - `GET /public/:filename`: Access public files.
 
 ## Testing Strategy for Agents
-Since there are no automated tests:
-1.  **Analyze**: Read the code to understand the expected behavior.
-2.  **Verify**: Create a temporary script (e.g., `temp-test.js`) using `axios` to send requests to the running service.
-    ```javascript
-    const axios = require('axios');
-    axios.post('http://localhost:3000/login', { ... })
-      .then(res => console.log(res.data))
-      .catch(err => console.error(err.response.data));
-    ```
-3.  **Cleanup**: Delete temporary test scripts after verification.
+1. Start the isolated local stack with `docker compose up --build --wait`.
+2. Apply migrations with an explicit local `MONGO_URI`.
+3. Run `npm test` from the repository root.
+4. Do not point tests or migrations at production databases; do not read local secret files.

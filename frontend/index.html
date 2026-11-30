@@ -1,125 +1,184 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light-mode">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MicroSec | Secure Your Microservices</title>
     <meta name="description" content="An interactive 3D visualization platform designed to demonstrate, analyze, and mitigate common microservice security vulnerabilities in real-time." />
-    <link rel="stylesheet" href="css/style.css?v=3" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+<link rel="stylesheet" href="css/style.css?v=7" />
+  <link rel="stylesheet" href="css/toast.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
   </head>
-  <body>
-    <canvas id="bg"></canvas>
+  <body class="landing-page light-mode">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
 
     <header class="landing-header">
-      <nav class="landing-nav">
-        <a href="#" class="logo">
-          <i class="fa-solid fa-shield-halved"></i>
+      <nav class="landing-nav" aria-label="Main navigation">
+        <a href="index.html" class="logo" aria-label="MicroSec Home">
+          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
           <span>MicroSec</span>
         </a>
         <ul>
-          <li><a href="#features">Features</a></li>
-          <li><a href="#security">Security</a></li>
+          <li><a href="#features">Platform</a></li>
+          <li><a href="#security">Why MicroSec</a></li>
           <li><a href="login.html">Login</a></li>
-          <li><a href="signup.html" class="cta">Get Access</a></li>
+          <li><a href="signup.html" class="cta">Get started <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></li>
         </ul>
       </nav>
     </header>
 
-    <main>
-      <!-- Hero Section -->
+    <main id="main-content">
       <section class="hero">
-        <div class="hero-content">
-          <span class="hero-badge">
-            <i class="fa-solid fa-lock"></i>
-            Security Research Platform
-          </span>
-          <h1>
-            Secure Your <br />
-            <span class="gradient-text">Microservices</span>
-          </h1>
-          <p>
-            An interactive 3D visualization platform designed to demonstrate, analyze, and mitigate common microservice security vulnerabilities in real-time.
-          </p>
-          <div class="btn-group">
-            <a href="signup.html" class="btn-primary">
-              Start Simulation <i class="fa-solid fa-arrow-right"></i>
-            </a>
-            <a href="#features" class="btn-glass">
-              <i class="fa-solid fa-play"></i> Watch Demo
-            </a>
+        <div class="hero-layout">
+          <div class="hero-content">
+            <span class="hero-badge">
+              <span class="badge-pulse" aria-hidden="true"></span>
+              Hands-on microservice security
+            </span>
+            <h1>
+              See your stack.<br />
+              <span class="gradient-text">Secure what matters.</span>
+            </h1>
+            <p>
+              Explore how services connect, understand where common vulnerabilities appear, and practice safer decisions in an interactive learning environment.
+            </p>
+            <div class="btn-group">
+              <a href="signup.html" class="btn-primary">
+                Explore the lab <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+              </a>
+              <a href="#features" class="btn-glass">
+                See what you can learn
+              </a>
+            </div>
+            <div class="hero-assurance">
+              <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+              <span>Built for practical security learning</span>
+            </div>
           </div>
+
+          <div class="hero-visual" aria-label="Interactive service topology">
+            <div class="visual-toolbar">
+              <span class="live-indicator"><span aria-hidden="true"></span> Service map</span>
+              <span class="visual-count">04 connected services</span>
+            </div>
+            <canvas id="bg" aria-label="Interactive 3D map of connected microservices">
+              Interactive 3D microservice topology
+            </canvas>
+            <div id="jwt-tooltip" class="jwt-tooltip" aria-hidden="true" style="display: none">
+              <div class="jwt-header">Header</div>
+              <div class="jwt-payload">Payload</div>
+              <div class="jwt-signature">Signature</div>
+            </div>
+            <div class="visual-node-label gateway-label">
+              <i class="fa-solid fa-diagram-project" aria-hidden="true"></i>
+              <span><strong>API Gateway</strong><small>Entry point</small></span>
+            </div>
+            <div class="visual-node-label auth-label">
+              <i class="fa-solid fa-key" aria-hidden="true"></i>
+              <span><strong>Auth service</strong><small>Identity</small></span>
+            </div>
+            <div class="visual-node-label data-label">
+              <i class="fa-solid fa-database" aria-hidden="true"></i>
+              <span><strong>Data store</strong><small>Protected</small></span>
+            </div>
+            <div class="visual-footer">
+              <span><i class="fa-solid fa-circle-nodes" aria-hidden="true"></i> Follow a request across your stack</span>
+              <span class="visual-hint">Drag to explore</span>
+            </div>
+          </div>
+        </div>
+        <div class="hero-proof" aria-label="Platform highlights">
+          <div><i class="fa-solid fa-cubes-stacked" aria-hidden="true"></i><span>Service-level visibility</span></div>
+          <div><i class="fa-solid fa-bug-slash" aria-hidden="true"></i><span>Practical vulnerability lessons</span></div>
+          <div><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i><span>Learn at your own pace</span></div>
         </div>
       </section>
 
-      <!-- Features Section -->
-      <section id="features">
+      <section id="features" class="feature-section">
         <div class="section-header">
-          <h2>Platform Capabilities</h2>
-          <p>Advanced tools for security research and vulnerability testing</p>
+          <span class="section-kicker">A clearer view of your stack</span>
+          <h2>Security concepts, made tangible.</h2>
+          <p>Move from abstract risk to a concrete understanding of how modern services behave.</p>
         </div>
         <div class="grid">
           <div class="card">
             <div class="card-icon primary">
-              <i class="fa-solid fa-cube"></i>
+              <i class="fa-solid fa-cube" aria-hidden="true"></i>
             </div>
-            <h3>3D Visualization</h3>
-            <p>Real-time architectural mapping of your microservices showing data flow, latency, and active connections in an immersive 3D space.</p>
+            <h3>See the whole system</h3>
+            <p>Explore an interactive map of services and follow the paths that connect your application.</p>
           </div>
           <div class="card">
             <div class="card-icon secondary">
-              <i class="fa-solid fa-user-shield"></i>
+              <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
             </div>
-            <h3>Vulnerability Lab</h3>
-            <p>Safe, contained environment to test common exploits like broken authentication, injection attacks, and insecure deserialization.</p>
+            <h3>Learn through examples</h3>
+            <p>Understand common security weaknesses through clear, guided examples in a learning environment.</p>
           </div>
           <div class="card">
             <div class="card-icon accent">
-              <i class="fa-solid fa-network-wired"></i>
+              <i class="fa-solid fa-network-wired" aria-hidden="true"></i>
             </div>
-            <h3>Traffic Analysis</h3>
-            <p>Inspect JWT tokens, headers, and payloads in flight. Visual indicators for exposed endpoints and data leaks.</p>
+            <h3>Follow the data</h3>
+            <p>See how requests, identity, and sensitive data move between services and where protections matter.</p>
           </div>
         </div>
       </section>
 
-      <!-- Connection Legend (Fixed Overlay) -->
-      <div class="legend">
-        <h4>Network Status</h4>
-        <ul>
-          <li>
-            <span class="legend-dot success"></span> Trusted
-          </li>
-          <li>
-            <span class="legend-dot warning"></span> Warning
-          </li>
-          <li>
-            <span class="legend-dot critical"></span> Critical
-          </li>
-        </ul>
-      </div>
-
+      <section id="security" class="security-section">
+        <div class="security-copy">
+          <span class="section-kicker">Practice with purpose</span>
+          <h2>Build security intuition, one service at a time.</h2>
+          <p>MicroSec helps learners and teams connect security fundamentals to the systems they build and operate.</p>
+          <ul class="security-points">
+            <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Understand service boundaries and trust</li>
+            <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Recognize common risk patterns</li>
+            <li><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Practice safer implementation choices</li>
+          </ul>
+          <a href="signup.html" class="text-link">Start exploring <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+        </div>
+        <div class="learning-card" aria-label="Example learning path">
+          <div class="learning-card-top">
+            <span class="learning-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
+            <span><strong>Security learning path</strong><small>Designed for real-world systems</small></span>
+            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+          </div>
+          <div class="learning-progress"><span></span></div>
+          <div class="learning-step complete">
+            <span class="step-marker"><i class="fa-solid fa-check" aria-hidden="true"></i></span>
+            <span><strong>Map service boundaries</strong><small>See how components communicate</small></span>
+            <span class="step-status">Complete</span>
+          </div>
+          <div class="learning-step current">
+            <span class="step-marker">2</span>
+            <span><strong>Review identity flows</strong><small>Understand trust and access</small></span>
+            <span class="step-status">In progress</span>
+          </div>
+          <div class="learning-step">
+            <span class="step-marker">3</span>
+            <span><strong>Spot risky patterns</strong><small>Apply what you have learned</small></span>
+            <span class="step-status">Next</span>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer>
       <div class="footer-content">
-        <p>&copy; 2024 MicroService Vulnerable App. Educational Security Project.</p>
+        <a href="index.html" class="logo" aria-label="MicroSec Home">
+          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>MicroSec</span>
+        </a>
+        <p>An educational platform for understanding microservice security.</p>
+        <span>&copy; 2026 MicroSec</span>
       </div>
     </footer>
 
-    <!-- JWT Tooltip Container -->
-    <div id="jwt-tooltip" class="jwt-tooltip" style="display: none">
-      <div class="jwt-header">Header</div>
-      <div class="jwt-payload">Payload</div>
-      <div class="jwt-signature">Signature</div>
-    </div>
-
     <!-- Service Info Modal -->
     <div id="service-modal" class="service-modal">
-      <div class="modal-content">
-        <button class="modal-close" id="modal-close">&times;</button>
+      <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <button class="modal-close" id="modal-close" aria-label="Close service details">&times;</button>
         <div class="modal-header">
-          <span class="modal-icon" id="modal-icon"><i class="fa-solid fa-server"></i></span>
+          <span class="modal-icon" id="modal-icon"><i class="fa-solid fa-server" aria-hidden="true"></i></span>
           <h2 id="modal-title">Service Name</h2>
         </div>
         <div class="modal-body">
@@ -156,7 +215,8 @@
         }
       }
     </script>
-    <script type="module" src="js/main.js"></script>
+    <script type="module" src="js/main.js?v=4"></script>
+    <script src="js/toast.js"></script>
     
     <!-- Smooth Scroll & Header Scroll Effect -->
     <script>

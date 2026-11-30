@@ -15,6 +15,10 @@ const PORT = process.env.PORT || 6000;
 
 app.use(express.json());
 app.use(cookieParser());
+
+// VULNERABILITY (A05 - Security Misconfiguration): trusts X-Forwarded-For.
+app.set("trust proxy", true);
+
 app.use(cors({
   origin: ['http://localhost', 'http://localhost:80', 'http://frontend'],
   credentials: true
@@ -25,8 +29,8 @@ const mongoURI = process.env.MONGO_URI;
 
 mongoose
   .connect(mongoURI)
-  .then(() => console.log(`Upload Service Connected to MongoDB at ${mongoURI}`))
-  .catch((error) => console.error("Error connecting to MongoDB:", error));
+  .then(() => console.log("Upload service connected to MongoDB"))
+  .catch((error) => console.error("Error connecting to MongoDB:", error.name, error.code));
 
 // --- File Schema ---
 const fileSchema = new mongoose.Schema({
@@ -49,7 +53,15 @@ function authenticateToken(req, res, next) {
   if (token == null) return res.sendStatus(401);
 
   jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-    if (err) return res.sendStatus(403);
+    if (err) {
+      // VULNERABILITY (A07 - Identification and Authentication Failures): a failed
+      // signature check falls back to an unverified payload, so forged / alg:none
+      // tokens are accepted as valid identities.
+      const decoded = jwt.decode(token);
+      if (!decoded) return res.sendStatus(403);
+      req.user = decoded;
+      return next();
+    }
     req.user = user;
     next();
   });
@@ -89,6 +101,18 @@ app.post("/upload", authenticateToken, upload.single('file'), async (req, res) =
     if (!req.file) {
       return res.status(400).json({ message: "No file uploaded" });
     }
+
+    // VULNERABILITY (A04 - Race Condition / TOCTOU): the per-user storage quota is
+    // enforced with a separate count query followed by an insert. Parallel uploads all
+    // observe count < limit and every one of them is accepted, so the quota is exceeded.
+    const MAX_FILES_PER_USER = 5;
+    const fileCount = await File.countDocuments({ userId: req.user.id });
+    if (fileCount >= MAX_FILES_PER_USER) {
+      return res.status(429).json({ message: "Storage quota exceeded" });
+    }
+
+    // Artificial delay widens the race window (simulates a slow storage provider).
+    await new Promise((resolve) => setTimeout(resolve, 100));
 
     // VULNERABILITY: Stores file metadata without validation
     const fileRecord = new File({
@@ -356,7 +380,11 @@ app.post("/extract", authenticateToken, upload.single('archive'), async (req, re
 });
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok" });
+  const databaseConnected = mongoose.connection.readyState === 1;
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? "ok" : "unavailable",
+    database: databaseConnected ? "connected" : "disconnected",
+  });
 });
 
 app.listen(PORT, () => {

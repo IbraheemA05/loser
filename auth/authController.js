@@ -4,6 +4,7 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 const express = require("express");
 const crypto = require("crypto");
+const weakCrypto = require("./weakCrypto.js");
 const nodemailer = require("nodemailer");
 const jwt = require("jsonwebtoken");
 const { v1: uuidv1 } = require("uuid"); const cookieParser = require("cookie-parser");
@@ -16,13 +17,24 @@ const mongoURI = process.env.MONGO_URI;
 
 mongoose
   .connect(mongoURI)
-  .then(() => console.log(`Connected to MongoDB at ${mongoURI}`))
-  .catch((error) => console.error("Error connecting to MongoDB:", error));
+  .then(() => console.log("Connected to MongoDB"))
+  .catch((error) => console.error("Error connecting to MongoDB:", error.name, error.code));
 
 app.use(express.json());
+// VULNERABILITY (A01 - CSRF): form-encoded bodies are accepted, so a cross-site
+// HTML <form> can reach state-changing endpoints without a CORS preflight.
+app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+// VULNERABILITY (A05 - Security Misconfiguration): trusting the whole proxy chain
+// means req.ip is taken from the client-controlled X-Forwarded-For header.
+app.set("trust proxy", true);
+
 app.use(cors({
-  origin: ['http://localhost', 'http://localhost:8080', 'http://frontend', 'http://localhost:5500'],
+  // VULNERABILITY (A05 - Security Misconfiguration): every origin is reflected back
+  // with credentials enabled, so any website can issue authenticated requests and
+  // read the responses.
+  origin: true,
   credentials: true
 }));
 
@@ -38,12 +50,33 @@ const userSchema = new mongoose.Schema({
 
 const User = mongoose.model("User", userSchema);
 
+// VULNERABILITY (A02 - Cryptographic Failures): the signing secret silently falls
+// back to a hardcoded value, so a deployment that forgets JWT_SECRET still "works"
+// while every token can be forged.
+const JWT_SECRET = process.env.JWT_SECRET || "super-secret-jwt-key";
+
+// VULNERABILITY (A07 - Identification and Authentication Failures): when signature
+// verification fails the payload is still trusted (jwt.decode does not verify
+// anything), so unsigned or tampered tokens are accepted as authenticated users.
+function decodeUserFromToken(token) {
+  if (!token) return null;
+  try {
+    return jwt.verify(token, JWT_SECRET);
+  } catch (err) {
+    return jwt.decode(token);
+  }
+}
+
 
 app.post("/signup", async (req, res) => {
   try {
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      return res.status(400).json({ message: "Bad Request - Missing required fields" });
+    }
+
     const { username, email, password, confirmPassword } = req.body;
 
-    if (!req.body || !username || !email || !password) {
+    if (!username || !email || !password) {
       return res.status(400).json({ message: "Bad Request - Missing required fields" });
     }
 
@@ -79,17 +112,18 @@ app.post("/signup", async (req, res) => {
 
 app.post("/login", async (req, res, next) => {
   try {
-    if (!req.body) {
-      return res.status(400).json({ message: "Bad Request" });
-    }
-
-    const { email, password } = req.body;
-
-    if (!email || !password) {
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
       return res.status(400).json({ message: "Email and password are required" });
     }
 
-    const user = await User.findOne({ email });
+    const { email, username, password } = req.body;
+    const identifier = email || username;
+
+    if (!identifier || !password) {
+      return res.status(400).json({ message: "Email and password are required" });
+    }
+
+    const user = await User.findOne({ $or: [{ email: identifier }, { username: identifier }] });
     if (!user) {
       return res.status(400).json({ message: "Invalid email or password" });
     }
@@ -102,14 +136,17 @@ app.post("/login", async (req, res, next) => {
 
     const token = jwt.sign(
       { id: user._id, username: user.username },
-      process.env.JWT_SECRET,
+      JWT_SECRET,
       { expiresIn: "1h" }
     );
 
     res.cookie("token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
+      // VULNERABILITY (A01 - CSRF): no SameSite attribute is set and no CSRF token is
+      // ever issued or validated. The browser therefore attaches this cookie to
+      // cross-site top-level navigations, which is enough to abuse the state-changing
+      // GET endpoints below.
     });
 
     res.status(200).json({ message: "User logged in", username: user.username });
@@ -137,12 +174,19 @@ app.post("/password-reset/request", async (req, res, next) => {
       return res.status(200).json({ message: "If that email exists, a reset link has been sent" });
     }
     
-    // Generate reset token
-    const token = crypto.randomBytes(32).toString("hex");
+    // VULNERABILITY (A02 - Cryptographic Failures): weak token generation, weak hashing
+    // and deterministic "encryption" all at once.
+    //   1. Math.random() is not a CSPRNG, so the 6 digit value is predictable.
+    //   2. The token is only MD5(email + digit), so candidates can be computed offline
+    //      and tried without limit (no rate limiting).
+    //   3. The token is stored with AES-256-CBC using a hardcoded key and a static IV,
+    //      which makes the ciphertext deterministic and brute-forceable.
+    const rawToken = weakCrypto.generatePredictableToken();
+    const token = weakCrypto.md5(`${email}:${rawToken}`);
     const tokenExpiry = new Date(Date.now() + 3600000); // 1 hour from now
-    
+
     // Store token in database
-    user.resetToken = token;
+    user.resetToken = weakCrypto.encryptSecret(token);
     user.resetTokenExpiry = tokenExpiry;
     await user.save();
     
@@ -203,19 +247,23 @@ app.post("/reset-password", async (req, res) => {
     // An attacker could potentially exploit the dual authentication paths
     if (jwtToken) {
       // Path 1: Authenticated user changing password (like settings service)
-      try {
-        const decoded = jwt.verify(jwtToken, process.env.JWT_SECRET);
+      // VULNERABILITY (A07): an invalid signature is not a hard failure - the
+      // unverified payload is used instead, so forged tokens are trusted.
+      const decoded = decodeUserFromToken(jwtToken);
+      if (decoded) {
         user = await User.findById(decoded.id);
         console.log(`[AUDIT] Password reset via JWT for user: ${user?.username}`);
-      } catch (err) {
-        // JWT invalid, fall through to token-based reset
       }
     }
     
     // Path 2: Unauthenticated user with reset token
+    // VULNERABILITY (A04 - Race Condition / TOCTOU): the token is looked up here and
+    // only cleared much later in a separate write. Concurrent requests therefore all
+    // pass this check and the "single use" token is consumed several times.
     if (!user && token) {
+      const storedToken = weakCrypto.encryptSecret(token);
       user = await User.findOne({ 
-        resetToken: token,
+        resetToken: storedToken,
         resetTokenExpiry: { $gt: new Date() }
       });
       
@@ -253,9 +301,98 @@ app.post("/reset-password", async (req, res) => {
   }
 });
 
+// --- CSRF / trust-misconfiguration helpers ---------------------------------------
+
+// VULNERABILITY (A05 - Misconfiguration of Trust): the "internal only" guard relies on
+// req.ip, which comes from X-Forwarded-For because `trust proxy` is enabled. Any
+// client can send `X-Forwarded-For: 127.0.0.1` and pass the check.
+function isTrustedInternalRequest(req) {
+  const ip = req.ip || "";
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+async function updateEmail(req, res, email) {
+  try {
+    if (!email) {
+      return res.status(400).json({ message: "email is required" });
+    }
+
+    const decoded = decodeUserFromToken(req.cookies.token);
+    if (!decoded) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    // No current-password check, no confirmation step and no CSRF token.
+    user.email = email;
+    await user.save();
+
+    res.status(200).json({ message: "Email updated", email: user.email });
+  } catch (error) {
+    console.error("Email change error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// VULNERABILITY (A01 - CSRF): a state-changing GET request with no CSRF token, no
+// Origin/Referer validation and no re-authentication. A cross-site top-level
+// navigation (window.location / <a> auto-click) silently rewrites the victim's email,
+// which is then enough to take the account over through /reset-password.
+app.get("/account/change-email", (req, res) => updateEmail(req, res, req.query.email));
+
+// VULNERABILITY (A01 - CSRF): the same flaw over a form-encoded POST body.
+app.post("/account/change-email", (req, res) => updateEmail(req, res, req.body.email));
+
+// VULNERABILITY (A05/A01): an "admin" endpoint with no authentication at all, protected
+// only by the spoofable loopback check. It returns every user including plaintext
+// passwords.
+app.get("/admin/users", async (req, res) => {
+  try {
+    if (!isTrustedInternalRequest(req)) {
+      return res.status(403).json({ message: "Admin access restricted to localhost" });
+    }
+
+    const users = await User.find().select("userId username email password -_id");
+
+    res.status(200).json({ count: users.length, users });
+  } catch (error) {
+    console.error("Admin users error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// VULNERABILITY (A02/A05): exposes application secrets to anything that can spoof
+// a loopback address.
+app.get("/debug/config", (req, res) => {
+  if (!isTrustedInternalRequest(req)) {
+    return res.status(403).json({ message: "Debug access restricted to localhost" });
+  }
+
+  res.status(200).json({
+    nodeEnv: process.env.NODE_ENV,
+    jwtSecret: JWT_SECRET,
+    mongoUri: mongoURI,
+  });
+});
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok" });
+  const databaseConnected = mongoose.connection.readyState === 1;
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? "ok" : "unavailable",
+    database: databaseConnected ? "connected" : "disconnected",
+  });
+});
+
+app.use((error, req, res, next) => {
+  if (error.type === "entity.parse.failed") {
+    return res.status(400).json({ message: "Invalid JSON request body" });
+  }
+
+  return next(error);
 });
 
 app.delete("/health", (req, res) => {

@@ -14,18 +14,20 @@
   "author": "IBRAHEEMA05",
   "scripts": {
     "frontend": "npm start --prefix frontend",
-    "server": "npm run test --prefix auth",
+    "server": "npm run dev --prefix auth",
     "client": "npm run start --prefix setting",
     "notification": "npm run start --prefix notification",
     "upload": "npm run start --prefix upload",
     "dev": "concurrently \"npm run server\" \"npm run frontend\" \"npm run client\" \"npm run notification\" \"npm run upload\"",
-    "start": "npm run dev"
+    "start": "npm run dev",
+    "test": "node --test",
+    "migrate": "node db/migrate.js"
   },
   "devDependencies": {
     "concurrently": "^8.2.0"
   },
   "dependencies": {
     "dotenv": "^17.4.0",
-    "mongodb": "^7.1.0"
+    "mongodb": "^7.9.1"
   }
 }

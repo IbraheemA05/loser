@@ -1,4 +1,4 @@
-name: Microservices-Vulnerable CI/CD Pipeline
+name: CI/CD Pipeline
 
 on:
   push:
@@ -7,637 +7,296 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-and-secure:
+  verify:
+    name: Build, migrate, and smoke test
     runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-    services:
-      mongo:
-        image: mongo:7.0
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --eval 'db.runCommand({ping: 1})'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
 
+      - name: Install root tools
+        run: npm ci
+
+      - name: Build and start the application
+        env:
+          DOCKER_USERNAME: local
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker compose up --build --detach --wait --wait-timeout 240
+
+      - name: Run database migrations
+        env:
+          MONGO_URI: mongodb://127.0.0.1:27017/microservices
+          MONGO_DB_NAME: microservices
+        run: npm run migrate && npm run migrate
+
+      - name: Run endpoint smoke tests
+        env:
+          BASE_URL: http://127.0.0.1:8080
+          MONGO_URI: mongodb://127.0.0.1:27017/microservices
+          MONGO_DB_NAME: microservices
+        run: npm test
+
+      - name: Run OWASP ZAP baseline scan
+        uses: zaproxy/action-baseline@7c4deb10e6261301961c86d65d54a516394f9aed # v0.14.0
+        with:
+          target: http://127.0.0.1:8080
+          fail_action: false
+          allow_issue_writing: false
+
+      - name: Prepare SBOM output directory
+        run: mkdir -p sbom
+
+      - name: Generate auth image SBOM
+        uses: anchore/sbom-action@e8d2a6937ecead383dfe75190d104edd1f9c5751 # v0.16.0
+        with:
+          image: local/auth-service:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom/auth-service.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate settings image SBOM
+        uses: anchore/sbom-action@e8d2a6937ecead383dfe75190d104edd1f9c5751 # v0.16.0
+        with:
+          image: local/settings-service:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom/settings-service.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate notification image SBOM
+        uses: anchore/sbom-action@e8d2a6937ecead383dfe75190d104edd1f9c5751 # v0.16.0
+        with:
+          image: local/notification-service:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom/notification-service.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate upload image SBOM
+        uses: anchore/sbom-action@e8d2a6937ecead383dfe75190d104edd1f9c5751 # v0.16.0
+        with:
+          image: local/upload-service:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom/upload-service.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate frontend image SBOM
+        uses: anchore/sbom-action@e8d2a6937ecead383dfe75190d104edd1f9c5751 # v0.16.0
+        with:
+          image: local/frontend-service:${{ github.sha }}
+          format: cyclonedx-json
+          output-file: sbom/frontend-service.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Export verified images
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          mkdir -p artifacts
+          docker save \
+            "local/auth-service:$IMAGE_TAG" \
+            "local/settings-service:$IMAGE_TAG" \
+            "local/notification-service:$IMAGE_TAG" \
+            "local/upload-service:$IMAGE_TAG" \
+            "local/frontend-service:$IMAGE_TAG" \
+            -o artifacts/images.tar
+
+      - name: Upload verified images and SBOMs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-images-${{ github.sha }}
+          path: |
+            artifacts/images.tar
+            sbom/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Stop test services
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  snyk:
+    name: Optional Snyk dependency scan
+    runs-on: ubuntu-latest
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check Snyk configuration
+        id: snyk-token
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          if [ -n "$SNYK_TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SNYK_TOKEN is not configured; dependency scanning was skipped."
+          fi
+
+      - name: Set up Snyk
+        if: steps.snyk-token.outputs.configured == 'true'
+        uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+
+      - name: Scan dependencies
+        if: steps.snyk-token.outputs.configured == 'true'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          mkdir -p reports/snyk
+          set +e
+          snyk test --all-projects --severity-threshold=high \
+            --json-file-output=reports/snyk/dependencies.json
+          status=$?
+          set -e
+          if [ "$status" -eq 1 ]; then
+            echo "::warning::Snyk reported dependency vulnerabilities; see the uploaded report."
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Snyk failed to complete (exit $status)."
+            exit "$status"
+          fi
+
+      - name: Upload Snyk report
+        if: always() && steps.snyk-token.outputs.configured == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: snyk-report-${{ github.sha }}
+          path: reports/snyk/dependencies.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish:
+    name: Publish and sign verified images
+    runs-on: ubuntu-latest
+    needs: [verify, snyk]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
       packages: write
-      id-token: write #required for cosign
-
+      id-token: write
     steps:
-
-      # ------------------------
-      # LOGIN TO DOCKER
-      # ------------------------
-      - name: Login to Docker Hub
-        uses: docker/login-action@v3
+      - name: Download verified images and SBOMs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-      # ------------------------
-      # CHECKOUT CODE
-      # ------------------------
-      - name: Checkout Code
-        uses: actions/checkout@v4
+          name: verified-images-${{ github.sha }}
 
-      # ------------------------
-      # SETUP NODE
-      # ------------------------
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Load verified images
+        run: docker load --input artifacts/images.tar
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
-          node-version: 24
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-
-      # ------------------------
-      # SETUP SNYK CLI
-      # ------------------------
-      - name: Setup Snyk
-        uses: snyk/actions/setup@master
-
-      #-------------------------
-      # SETUP SYFT CLI
-      #-------------------------
-      - name: Setup Syft
-        uses: anchore/sbom-action@v0.16.0
-
-      #-------------------------
-      # AUTH & SETTINGS
-      #-------------------------
-      - name: Authenticate Snyk
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: snyk auth $SNYK_TOKEN
-
-      # ------------------------
-      # SAST (Code Analysis)
-      # ------------------------
-      - name: Run Snyk SAST (Auth & Settings)
-        continue-on-error: true #This is use to ensure the build completes even if there are issues
-        run: |
-          mkdir -p reports/sast
-          
-          cd auth && snyk code test \
-            --json \
-            > ../reports/sast/snyk-auth-sast.json 2>&1 || echo "Snyk scan found issues in auth"
-          echo "SNYK_AUTH_SAST_JSON_FILE=reports/sast/snyk-auth-sast.json" >> $GITHUB_ENV
-
-          cd ../setting && snyk code test \
-            --json \
-            > ../reports/sast/snyk-setting-sast.json 2>&1 || echo "Snyk scan found issues in setting"
-          echo "SNYK_SETTING_SAST_JSON_FILE=reports/sast/snyk-setting-sast.json" >> $GITHUB_ENV
-          
-          cd ../upload && snyk code test \
-            --json \
-            > ../reports/sast/snyk-upload-sast.json 2>&1 || echo "Snyk scan found issues in upload"
-          echo "SNYK_UPLOAD_SAST_JSON_FILE=reports/sast/snyk-upload-sast.json" >> $GITHUB_ENV
-          
-          cd ../frontend && snyk code test \
-            --json \
-            > ../reports/sast/snyk-frontend-sast.json 2>&1 || echo "Snyk scan found issues in frontend"
-          echo "SNYK_FRONTEND_SAST_JSON_FILE=reports/sast/snyk-frontend-sast.json" >> $GITHUB_ENV
-          
-          cd ../notification && snyk code test \
-            --json \
-            > ../reports/sast/snyk-notification-sast.json 2>&1 || echo "Snyk scan found issues in notification"
-          echo "SNYK_NOTIFICATION_SAST_JSON_FILE=reports/sast/snyk-notification-sast.json" >> $GITHUB_ENV
-
-      #------------------------
-      # Upload SAST Report
-      #------------------------
-
-      - name: Upload SAST Report
-        uses: actions/upload-artifact@v4
-        with:
-          name: snyk-sast-report-${{ github.sha }}
-          path: reports/sast/
-          retention-days: 1
-
-
-      # ------------------------
-      # SCA (Dependency Scan)
-      # ------------------------
-      - name: Run Snyk SCA
-        continue-on-error: true #This is use to ensure the build completes even if there are issues
-        run: |
-
-          cd auth
-          snyk test \
-            --severity-threshold=high \
-            --json \
-            > ../snyk-auth-sca.json 2>&1 || echo "Snyk found issues in auth"
-          cd ..
-          echo "SNYK_AUTH_SCA_JSON_FILE=snyk-auth-sca.json" >> $GITHUB_ENV
-
-          cd setting
-          snyk test \
-            --severity-threshold=high \
-            --json \
-            > ../snyk-setting-sca.json 2>&1 || echo "Snyk found issues in setting"
-          cd ..
-          echo "SNYK_SETTING_SCA_JSON_FILE=snyk-setting-sca.json" >> $GITHUB_ENV
-
-          cd upload
-          snyk test \
-            --severity-threshold=high \
-            --json \
-            > ../snyk-upload-sca.json 2>&1 || echo "Snyk found issues in upload"
-          cd ..
-          echo "SNYK_UPLOAD_SCA_JSON_FILE=snyk-upload-sca.json" >> $GITHUB_ENV
-
-          cd frontend
-          snyk test \
-            --severity-threshold=high \
-            --json \
-            > ../snyk-frontend-sca.json 2>&1 || echo "Snyk found issues in frontend"
-          cd ..
-          echo "SNYK_FRONTEND_SCA_JSON_FILE=snyk-frontend-sca.json" >> $GITHUB_ENV
-
-          cd notification
-          snyk test \
-            --severity-threshold=high \
-            --json \
-            > ../snyk-notification-sca.json 2>&1 || echo "Snyk found issues in notification"
-          cd ..
-          echo "SNYK_NOTIFICATION_SCA_JSON_FILE=snyk-notification-sca.json" >> $GITHUB_ENV
-
-      - name: SCA Monitoring
-        env:
-          SNYK_ORG: ${{ secrets.SNYK_ORG }}
-        run: |
-          cd auth
-          snyk monitor --org=$SNYK_ORG --project-name=auth-service
-          cd ..
-
-          cd setting
-          snyk monitor --org=$SNYK_ORG --project-name=setting-service
-          cd ..
-          
-      #------------------------
-      # UPload Report SCA
-      #------------------------
-
-      - name: Upload Report
-        uses: actions/upload-artifact@v4
-        with:
-          name: snyk-report-${{ github.sha }}
-          path: |
-             snyk-auth-sca.json
-             snyk-setting-sca.json
-             snyk-frontend-sca.json
-             snyk-upload-sca.json
-             snyk-notification-sca.json
-          retention-days: 1
-
-      # ------------------------
-      # BUILD IMAGES
-      # ------------------------
-      - name: Build Docker Images
-        run: |
-          docker build -t auth-service:${{ github.sha }} ./auth
-          docker build -t settings-service:${{ github.sha }} ./setting
-          docker build -t frontend-service:${{ github.sha }} ./frontend
-          docker build -t upload-service:${{ github.sha }} ./upload
-          docker build -t notification-service:${{ github.sha }} ./notification
-
-
-
-      # ------------------------
-      # CONTAINER SCANNING
-      # ------------------------
-      - name: Snyk Container Scan
-        continue-on-error: true #This is use to ensure the build completes even if there are issues
-        run: |
-          snyk container test auth-service:${{ github.sha }} \
-            --severity-threshold=high \
-            --json \
-            > snyk-auth-container.json 2>&1 || echo "High impact vulnerability found in auth-service."
-          cd ..
-          echo "SNYK_AUTH_CONTAINER_JSON_FILE=snyk-auth-container.json" >> $GITHUB_ENV
-
-          snyk container test settings-service:${{ github.sha }} \
-            --severity-threshold=high \
-            --json \
-            > snyk-settings-container.json 2>&1  || echo "High impact vulnerability found in settings-service."
-          cd ..
-          echo "SNYK_SETTINGS_CONTAINER_JSON_FILE=snyk-settings-container.json" >> $GITHUB_ENV
-
-          snyk container test frontend-service:${{ github.sha }} \
-            --severity-threshold=high \
-            --json \
-            > snyk-frontend-container.json  2>&1  || echo "High impact vulnerability found in frontend-service."
-          cd ..
-          echo "SNYK_FRONTEND_CONTAINER_JSON_FILE=snyk-frontend-container.json" >> $GITHUB_ENV
-
-          snyk container test upload-service:${{ github.sha }} \
-            --severity-threshold=high \
-            --json \
-            > snyk-upload-container.json 2>&1 || echo "High impact vulnerability found in upload-service."
-          cd ..
-          echo "SNYK_UPLOAD_CONTAINER_JSON_FILE=snyk-upload-container.json" >> $GITHUB_ENV
-
-          snyk container test notification-service:${{ github.sha }} \
-            --severity-threshold=high \
-            --json \
-            > snyk-notification-container.json 2>&1 || echo "High impact vulnerability found in notification-service."
-          echo "SNYK_NOTIFICATION_CONTAINER_JSON_FILE=snyk-notification-container.json" >> $GITHUB_ENV
-
-      - name: Container Monitoring
-        env:
-          SNYK_ORG: ${{ secrets.SNYK_ORG }}
-        run: |
-          snyk container monitor auth-service:${{ github.sha }} \
-          --org=$SNYK_ORG \
-          --project-name=auth-service-image
-
-          snyk container monitor settings-service:${{ github.sha }} \
-          --org=$SNYK_ORG \
-          --project-name=settings-service-image
-          
-      #--------------------------
-      # UPLOADING Container SCanning
-      #--------------------------
-      - uses: actions/upload-artifact@v4
-        with:
-          name: snyk-container-report-${{ github.sha }}
-          path: |
-            snyk-auth-container.json
-            snyk-settings-container.json
-            snyk-frontend-container.json
-            snyk-upload-container.json
-            snyk-notification-container.json
-          retention-days: 1
-
-    
-      # ------------------------
-      # MONITOR (DASHBOARD)
-      # ------------------------
-      # - name: Send Results to Snyk Dashboard
-      #  run: |
-      #   snyk monitor --project-name=auth-service
-      #    snyk monitor --project-name=settings-service
-
-      #------------------------
-      # GENERATE SBOM WITH SYFT
-      #------------------------
-      - name: Generate SBOM with Syft
-        run: |
-          syft auth-service:${{ github.sha }} \
-            -o cyclonedx-json=auth-service.sbom.json
-
-          syft settings-service:${{ github.sha }} \
-            -o cyclonedx-json=settings-service.sbom.json
-
-          syft frontend-service:${{ github.sha }} \
-            -o cyclonedx-json=frontend-service.sbom.json
-
-          syft upload-service:${{ github.sha }} \
-            -o cyclonedx-json=upload-service.sbom.json
-
-          syft notification-service:${{ github.sha }} \
-            -o cyclonedx-json=notification-service.sbom.json
-
-      #------------------------
-      # UPLOAD  
-      #------------------------
-      - name: Upload SBOM to Snyk
-        if: always()
-        run: |
-          snyk sbom test \
-          --file=auth-service.sbom.json \
-          --project-name=auth-service
-
-          snyk sbom test \
-          --file=settings-service.sbom.json \
-          --project-name=settings-service
-
-          snyk sbom test \
-          --file=frontend-service.sbom.json \
-          --project-name=frontend-service
-
-          snyk sbom test \
-          --file=upload-service.sbom.json \
-          --project-name=upload-service
-
-          snyk sbom test \
-          --file=notification-service.sbom.json \
-          --project-name=notification-service
-
-      - name: Upload SBOM artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: sbom-${{ github.sha }}
-          path: |
-            auth-service.sbom.json
-            settings-service.sbom.json
-            frontend-service.sbom.json
-            upload-service.sbom.json
-            notification-service.sbom.json
-
-      #-------------------------
-      # COSIGN AND SIGSTORE
-      #-------------------------
       - name: Install Cosign
-        uses: sigstore/cosign-installer@main
+        uses: sigstore/cosign-installer@6e04d228eb30da1757ee4e1dd75a0ec73a653e06 # v3.1.1
         with:
-          cosign-release: "v3.0.3"
-      - name: Check Version
-        run: cosign version
+          cosign-release: v3.1.5
 
-      - name: Build & Push Image
-        run: |
-          docker build -t docker.io/${{ secrets.DOCKER_USERNAME  }}/auth-service:${{ github.sha }} ./auth
-          docker push docker.io/${{ secrets.DOCKER_USERNAME  }}/auth-service:${{ github.sha }}
-
-          docker build -t docker.io/${{ secrets.DOCKER_USERNAME  }}/settings-service:${{ github.sha }} ./setting
-          docker push docker.io/${{ secrets.DOCKER_USERNAME  }}/settings-service:${{ github.sha }}
-
-          docker build -t docker.io/${{ secrets.DOCKER_USERNAME  }}/frontend-service:${{ github.sha }} ./frontend
-          docker push docker.io/${{ secrets.DOCKER_USERNAME  }}/frontend-service:${{ github.sha }}
-
-          docker build -t docker.io/${{ secrets.DOCKER_USERNAME  }}/upload-service:${{ github.sha }} ./upload
-          docker push docker.io/${{ secrets.DOCKER_USERNAME  }}/upload-service:${{ github.sha }}
-
-          docker build -t docker.io/${{ secrets.DOCKER_USERNAME  }}/notification-service:${{ github.sha }} ./notification
-          docker push docker.io/${{ secrets.DOCKER_USERNAME  }}/notification-service:${{ github.sha }}
-
-      - name: Add digest to image #Very important because cosign need the digest to sign the image and {{github.sha}} is mutable according to docker tag
-        run: |
-          AUTH_DIGEST=$(docker inspect \
-            --format='{{index .RepoDigests 0}}' \
-            docker.io/${{ secrets.DOCKER_USERNAME }}/auth-service:${{ github.sha }})
-
-          SETTINGS_DIGEST=$(docker inspect \
-            --format='{{index .RepoDigests 0}}' \
-            docker.io/${{ secrets.DOCKER_USERNAME }}/settings-service:${{ github.sha }})
-
-          FRONTEND_DIGEST=$(docker inspect \
-            --format='{{index .RepoDigests 0}}' \
-            docker.io/${{ secrets.DOCKER_USERNAME }}/frontend-service:${{ github.sha }})
-
-          UPLOAD_DIGEST=$(docker inspect \
-            --format='{{index .RepoDigests 0}}' \
-            docker.io/${{ secrets.DOCKER_USERNAME }}/upload-service:${{ github.sha }})
-
-          NOTIFICATION_DIGEST=$(docker inspect \
-            --format='{{index .RepoDigests 0}}' \
-            docker.io/${{ secrets.DOCKER_USERNAME }}/notification-service:${{ github.sha }})
-
-          echo "AUTH_DIGEST=$AUTH_DIGEST" >> $GITHUB_ENV #Way github pass data to next step
-          echo "SETTINGS_DIGEST=$SETTINGS_DIGEST" >> $GITHUB_ENV
-          echo "FRONTEND_DIGEST=$FRONTEND_DIGEST" >> $GITHUB_ENV
-          echo "UPLOAD_DIGEST=$UPLOAD_DIGEST" >> $GITHUB_ENV
-          echo "NOTIFICATION_DIGEST=$NOTIFICATION_DIGEST" >> $GITHUB_ENV
-      - name: Sign Image with consign
+      - name: Push, sign, verify, and attest image digests
         env:
-          COSIGN_EXPERIMENTAL: "true" #This is to acknowledge the experimental feature(keyless signing)
+          IMAGE_NAMESPACE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          cosign sign $AUTH_DIGEST
-          cosign sign $SETTINGS_DIGEST
-          cosign sign $FRONTEND_DIGEST
-          cosign sign $UPLOAD_DIGEST
-          cosign sign $NOTIFICATION_DIGEST
+          set -euo pipefail
+          : > release-images.txt
+          for service in auth-service settings-service notification-service upload-service frontend-service; do
+            source_image="local/$service:${GITHUB_SHA}"
+            destination_image="$IMAGE_NAMESPACE/$service"
+            docker tag "$source_image" "$destination_image:$GITHUB_SHA"
+            docker tag "$source_image" "$destination_image:latest"
+            docker push "$destination_image:$GITHUB_SHA"
+            docker push "$destination_image:latest"
 
-      - name: Debug digests
-        run: |
-          echo "Auth digest: $AUTH_DIGEST"
-          echo "Settings digest: $SETTINGS_DIGEST"
-          echo "Frontend digest: $FRONTEND_DIGEST"
-          echo "Upload digest: $UPLOAD_DIGEST"
-          echo "Notification digest: $NOTIFICATION_DIGEST"
-
-      - name: Run DB Migrations
-        run: |
-          node db/migrate.js
-        env:
-          MONGO_URI: mongodb://mongo:27017
-          MONGO_DB_NAME: microservices
-
-
-      #------------------------------
-      # DAST SCANNING
-      #------------------------------
-      # - name: OWASP ZAP BASELINE SCANNING
-      #   uses: zaproxy/action-baseline@v0.14.0
-      #   with:
-      #     target: ${{}}
-      #     token: ${{}}
-      #     fail_action: false
-      
-      
-  #-------------------------------
-  # JOB 2 - Telegram Configuration
-  #-------------------------------
-  telegram:
-      name: Telegram Notification
-      runs-on: ubuntu-latest
-      needs: [build-and-secure]
-
-      permissions:
-        contents: read
-        security-events: write
-        id-token: write
-
-      steps:
-      #--------------------------
-      # Telegram SBOM 
-      #--------------------------
-      - name: Send Telegram Notification
-        if: always()  # runs even on failure
-        run: |
-            STATUS="${{ job.status }}"
-            REPO="${{ github.repository }}"
-            RUN_URL="https://github.com/$REPO/actions/runs/${{ github.run_id }}"
-    
-            MESSAGE="*CI/CD Report* 🚀
-            Repo: $REPO
-            Branch: ${{ github.ref_name }}
-            Status: $STATUS
-            [View Run]($RUN_URL)"
-            curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendMessage" \
-               -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-               -d text="$MESSAGE" \
-               -d parse_mode="Markdown"
-
-      #-----------------------------
-      # SCA SCANNING REPORT
-      #-----------------------------
-      # ── Download report files from scan job ───────────
-      - name: Download SCA reports
-        uses: actions/download-artifact@v4
-        with:
-          name: snyk-report-${{ github.sha }}
-          path: .
-
-      # ── Send SCA reports to Telegram ───────────
-      - name: Send SCA reports to Telegram
-        run: |
-          for FILE in \
-            snyk-auth-sca.json \
-            snyk-setting-sca.json \
-            snyk-upload-sca.json \
-            snyk-frontend-sca.json \
-            snyk-notification-sca.json
-          do
-            if [ -f "$FILE" ]; then
-              SERVICE=$(basename $FILE .json)   # e.g. snyk-auth-sca
-
-              # Parse a human-readable summary from JSON
-              SUMMARY=$(jq -r '. as $scan | ($scan.vulnerabilities // []) as $vulns | "🔍 SCA Report: " + $service + "\n📦 Project: " + ($scan.projectName // "unknown") + "\n📅 " + (now | strftime("%Y-%m-%d %H:%M UTC")) + "\n📊 Total: " + (($scan.uniqueCount // ($vulns | length)) | tostring) + "\n\n🚨 Critical: " + ([$vulns[] | select(.severity == "critical")] | length | tostring) + "\n🔴 High: " + ([$vulns[] | select(.severity == "high")] | length | tostring) + "\n🟡 Medium: " + ([$vulns[] | select(.severity == "medium")] | length | tostring) + "\n🟢 Low: " + ([$vulns[] | select(.severity == "low")] | length | tostring) + "\n\n" + (if ($vulns | length) == 0 then "✅ No vulnerabilities found" else "Top Vulns:\n" + ([$vulns[] | select(.severity == "critical" or .severity == "high")] | .[:5] | map("• " + .title + "\n  📦 " + .packageName + "@" + .version + "\n  🔗 " + ((.from // []) | join(" → ")) + "\n  ✅ Fix: upgrade to " + (.fixedIn[0] // "N/A") + "\n  🆔 " + ((.identifiers.CVE // [])[0] // .id // "N/A")) | join("\n\n")) end)' --arg service "$SERVICE" "$FILE")
-
-              # Send summary as a text message
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendMessage" \
-                -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-                --data-urlencode "text=${SUMMARY}"
-
-              # Also send the raw JSON as a file for full details
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendDocument" \
-                -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-                -F document=@"${FILE}" \
-                -F caption="📎 Full raw report: ${FILE}"
-
-              rm -f "$FILE"
-              echo "$FILE sent and deleted."
-            else
-              echo "Skipping $FILE — not found."
+            digest="$(docker buildx imagetools inspect "$destination_image:$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not resolve a valid registry digest for $service."
+              exit 1
             fi
+
+            image_ref="$destination_image@$digest"
+            cosign sign --yes "$image_ref"
+            cosign verify \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/main.yml@refs/heads/main" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "$image_ref" >/dev/null
+            cosign attest --yes --type cyclonedx \
+              --predicate "sbom/$service.cdx.json" "$image_ref"
+            cosign verify-attestation --type cyclonedx \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/main.yml@refs/heads/main" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "$image_ref" >/dev/null
+
+            printf '%s=%s\n' "$service" "$image_ref" >> release-images.txt
           done
 
-      #-----------------------------------------
-      # CONTAINER SCANNING REPORT
-      #-----------------------------------------
-      # Downloading the report
-      - name: Downloading Container Report
-        uses: actions/download-artifact@v4
+      - name: Upload signed image digests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: snyk-container-report-${{ github.sha }}
-          path: reports/sast
+          name: signed-image-digests-${{ github.sha }}
+          path: release-images.txt
+          if-no-files-found: error
+          retention-days: 7
 
-      # ── Send Container reports to Telegram ───────────
-      - name: Send Container reports to Telegram
-        run: |
-          for FILE in \
-            snyk-auth-container.json \
-            snyk-settings-container.json \
-            snyk-upload-container.json \
-            snyk-frontend-container.json \
-            snyk-notification-container.json
-          do
-            if [ -f "$FILE" ]; then
-              SERVICE=$(basename $FILE .json)   # e.g. snyk-auth-container
-
-              # Parse a human-readable summary from JSON
-              SUMMARY=$(jq -r '. as $scan | ($scan.vulnerabilities // []) as $vulns | "🔍 Container Report: " + $service + "\n📦 Image: " + ($scan.imageName // "unknown") + "\n📅 " + (now | strftime("%Y-%m-%d %H:%M UTC")) + "\n📊 Total: " + (($scan.uniqueCount // ($vulns | length)) | tostring) + "\n\n🚨 Critical: " + ([$vulns[] | select(.severity == "critical")] | length | tostring) + "\n🔴 High: " + ([$vulns[] | select(.severity == "high")] | length | tostring) + "\n🟡 Medium: " + ([$vulns[] | select(.severity == "medium")] | length | tostring) + "\n🟢 Low: " + ([$vulns[] | select(.severity == "low")] | length | tostring) + "\n\n" + (if ($vulns | length) == 0 then "✅ No vulnerabilities found" else "Top Vulns:\n" + ([$vulns[] | select(.severity == "critical" or .severity == "high")] | .[:5] | map("• " + .title + "\n  📦 " + .packageName + "@" + .version + "\n  🔗 " + ((.from // []) | join(" → ")) + "\n  ✅ Fix: upgrade to " + (.fixedIn[0] // "N/A") + "\n  🆔 " + ((.identifiers.CVE // [])[0] // .id // "N/A")) | join("\n\n")) end)' --arg service "$SERVICE" "$FILE")
-
-              # Send summary as a text message
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendMessage" \
-                -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-                --data-urlencode "text=${SUMMARY}"
-
-              # Also send the raw JSON as a file for full details
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendDocument" \
-                -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-                -F document=@"${FILE}" \
-                -F caption="📎 Full raw report: ${FILE}"
-
-              rm -f "$FILE"
-              echo "$FILE sent and deleted."
-            else
-              echo "Skipping $FILE — not found."
-            fi
-          done
-
-      #------------------------------------
-      #SAST SCANNING REPORT 
-      #---------------------------------------
-      # Downloading SAST reports
-      - name: Download SAST reports
-        uses: actions/download-artifact@v4
+  deploy-render:
+    name: Deploy verified digests to Render
+    runs-on: ubuntu-latest
+    needs: publish
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    env:
+      RENDER_AUTH_DEPLOY_HOOK: ${{ secrets.RENDER_AUTH_DEPLOY_HOOK }}
+      RENDER_SETTINGS_DEPLOY_HOOK: ${{ secrets.RENDER_SETTINGS_DEPLOY_HOOK }}
+      RENDER_NOTIFICATION_DEPLOY_HOOK: ${{ secrets.RENDER_NOTIFICATION_DEPLOY_HOOK }}
+      RENDER_UPLOAD_DEPLOY_HOOK: ${{ secrets.RENDER_UPLOAD_DEPLOY_HOOK }}
+      RENDER_FRONTEND_DEPLOY_HOOK: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK }}
+    steps:
+      - name: Download signed image digests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: snyk-sast-report-${{ github.sha }}
-          path: .
-        
-    # ── Send SAST reports to Telegram ───────────
-      - name: Send SAST reports to Telegram
+          name: signed-image-digests-${{ github.sha }}
+
+      - name: Request Render deployments
         run: |
-          for FILE in \
-            snyk-auth-sast.json \
-            snyk-backend-sast.json \
-            snyk-setting-sast.json \
-            snyk-upload-sast.json \
-            snyk-frontend-sast.json \
-            snyk-notification-sast.json
-          do
-            if [ -f "$FILE" ]; then
-              SERVICE=$(basename $FILE .json)   # e.g. snyk-auth-sast
+          set -euo pipefail
+          if [ -z "$RENDER_AUTH_DEPLOY_HOOK" ] \
+            || [ -z "$RENDER_SETTINGS_DEPLOY_HOOK" ] \
+            || [ -z "$RENDER_NOTIFICATION_DEPLOY_HOOK" ] \
+            || [ -z "$RENDER_UPLOAD_DEPLOY_HOOK" ] \
+            || [ -z "$RENDER_FRONTEND_DEPLOY_HOOK" ]; then
+            echo "::warning::Render deploy hooks are incomplete; images were published and signed, but deployment was skipped."
+            exit 0
+          fi
 
-              # Parse a human-readable summary from JSON
-              SUMMARY=$(jq -r '. as $scan | ($scan.vulnerabilities // []) as $vulns | "🔍 SAST Report: " + $service + "\n📅 " + (now | strftime("%Y-%m-%d %H:%M UTC")) + "\n📊 Total: " + (($scan.uniqueCount // ($vulns | length)) | tostring) + "\n\n🚨 Critical: " + ([$vulns[] | select(.severity == "critical")] | length | tostring) + "\n🔴 High: " + ([$vulns[] | select(.severity == "high")] | length | tostring) + "\n🟡 Medium: " + ([$vulns[] | select(.severity == "medium")] | length | tostring) + "\n🟢 Low: " + ([$vulns[] | select(.severity == "low")] | length | tostring) + "\n\n" + (if ($vulns | length) == 0 then "✅ No vulnerabilities found" else "Top Vulns:\n" + ([$vulns[] | select(.severity == "critical" or .severity == "high")] | .[:5] | map("• " + .title + "\n  📦 " + .packageName + "@" + .version + "\n  🔗 " + ((.from // []) | join(" → ")) + "\n  ✅ Fix: upgrade to " + (.fixedIn[0] // "N/A") + "\n  🆔 " + ((.identifiers.CVE // [])[0] // .id // "N/A")) | join("\n\n")) end)' --arg service "$SERVICE" "$FILE")
-
-              # Send summary as a text message
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendMessage" \
-                -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-                --data-urlencode "text=${SUMMARY}"
-
-              # Also send the raw JSON as a file for full details
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendDocument" \
-                -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-                -F document=@"${FILE}" \
-                -F caption="📎 Full raw report: ${FILE}"
-
-              rm -f "$FILE"
-              echo "$FILE sent and deleted."
-            else
-              echo "Skipping $FILE — not found."
-            fi
-          done
-
-      #       #------------------------------------
-      #       # SBOM REPORT 
-      #       #---------------------------------------
-      #       # Downloading SBOM reports
-      #       - name: Download SBOM reports
-      #         uses: actions/download-artifact@v4
-      #         with:
-      #           name: sbom-${{ github.sha }}
-      #           path: .
-      #         
-      #     # ── Send SBOM reports to Telegram ───────────
-      #       - name: Send SBOM reports to Telegram
-      #         run: |
-      #           for FILE in \
-      #              auth-service.sbom.json \
-      #              settings-service.sbom.json \
-      #              frontend-service.sbom.json \
-      #              upload-service.sbom.json \
-      #              notification-service.sbom.json
-      #           do
-      #             if [ -f "$FILE" ]; then
-      #               SERVICE=$(basename $FILE .json)
-      #               
-      #               SUMMARY=$(jq -r --arg service "$SERVICE" '. as $sbom | "📋 SBOM Report: " + $service + "\n📅 " + (now | strftime("%Y-%m-%d %H:%M UTC")) + "\n📦 Components: " + ((.components // []) | length | tostring) + "\n🔗 Dependencies: " + ((.dependencies // []) | length | tostring) + "\n📝 Format: CycloneDX" + "\n\n" + (if ((.components // []) | length) == 0 then "⚠️ No components found" else "📊 Component Summary:\n" + ([(.components // [])[] | select(.type == "library")] | group_by(.name) | map("• " + .[0].name + ": " + (length | tostring) + " version(s)") | .[:10] | join("\n")) end)' "$FILE")
-      # 
-      #               # Send summary as a text message
-      #               curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendMessage" 
-      #                 -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-      #                 --data-urlencode "text=${SUMMARY}"
-      # 
-      #               # Also send the raw SBOM as a file for full details
-      #               curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_TOKEN }}/sendDocument" \
-      #                 -F chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-      #                 -F document=@"${FILE}" \
-      #                 -F caption="📎 Full SBOM: ${FILE}"
-      # 
-      #               rm -f "$FILE"
-      #               echo "$FILE sent and deleted."
-      #             else
-      #               echo "Skipping $FILE — not found."
-      #             fi
-      #           done
-      #           
-      #  
-    
+          while IFS='=' read -r service image_ref; do
+            case "$service" in
+              auth-service) hook="$RENDER_AUTH_DEPLOY_HOOK" ;;
+              settings-service) hook="$RENDER_SETTINGS_DEPLOY_HOOK" ;;
+              notification-service) hook="$RENDER_NOTIFICATION_DEPLOY_HOOK" ;;
+              upload-service) hook="$RENDER_UPLOAD_DEPLOY_HOOK" ;;
+              frontend-service) hook="$RENDER_FRONTEND_DEPLOY_HOOK" ;;
+              *) echo "::error::Unexpected service in release manifest: $service"; exit 1 ;;
+            esac
+            curl --fail --silent --show-error --get "$hook" \
+              --data-urlencode "imgURL=$image_ref" \
+              --output /dev/null
+            echo "Queued Render deployment for $service at its signed digest."
+          done < release-images.txt

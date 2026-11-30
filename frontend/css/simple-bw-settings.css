@@ -1,6 +1,24 @@
 /* ======================
-    Settings Page - Black & White Theme
-    ====================== */
+   Settings Page - Black & White Theme
+   ====================== */
+
+:root {
+  /* Light mode colors */
+  --text-main-light: #0f172a;
+  --text-secondary-light: #1e293b;
+  --text-muted-light: #475569;
+  --text-dim-light: #64748b;
+  --bg-dark-light: #ffffff;
+  --bg-panel-light: #ffffff;
+  --bg-elevated-light: #f1f5f9;
+  --bg-hover-light: #e2e8f0;
+  --glass-bg-light: rgba(255, 255, 255, 0.9);
+  --glass-border-light: 1px solid rgba(99, 102, 241, 0.2);
+  --glass-border-subtle-light: 1px solid rgba(0, 0, 0, 0.08);
+  --shadow-sm-light: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --shadow-md-light: 0 4px 16px rgba(0, 0, 0, 0.1);
+  --shadow-lg-light: 0 8px 32px rgba(0, 0, 0, 0.12);
+}
 
 /* Settings Content Layout */
 .settings-content {
@@ -69,7 +87,20 @@
 }
 
 .settings-tab i {
+    display: grid;
+    width: 1.75rem;
+    height: 1.75rem;
+    place-items: center;
+    border-radius: 0.6rem;
+    background: var(--primary-subtle);
+    color: var(--primary-light);
     font-size: 1rem;
+}
+
+.settings-tab.active i {
+    background: var(--gradient-primary);
+    color: #fff;
+    box-shadow: 0 4px 12px var(--primary-glow);
 }
 
 /* ======================
@@ -904,4 +935,116 @@
     .settings-card {
         padding: 1.25rem;
     }
+}
+
+/* ======================
+   Light Mode
+====================== */
+html.light-mode,
+body.light-mode {
+  --text-main: var(--text-main-light);
+  --text-secondary: var(--text-secondary-light);
+  --text-muted: var(--text-muted-light);
+  --text-dim: var(--text-dim-light);
+  --bg-dark: var(--bg-dark-light);
+  --bg-panel: var(--bg-panel-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --bg-hover: var(--bg-hover-light);
+  --glass-bg: var(--glass-bg-light);
+  --glass-border: var(--glass-border-light);
+  --glass-border-subtle: var(--glass-border-subtle-light);
+  --shadow-sm: var(--shadow-sm-light);
+  --shadow-md: var(--shadow-md-light);
+  --shadow-lg: var(--shadow-lg-light);
+}
+
+html.light-mode .sidebar,
+body.light-mode .sidebar {
+  background: var(--bg-panel);
+  border-right: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .dashboard-header,
+body.light-mode .dashboard-header {
+  background: var(--bg-panel);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .settings-tabs,
+body.light-mode .settings-tabs {
+  background: var(--bg-panel);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .profile-display-card,
+body.light-mode .profile-display-card {
+  background: var(--bg-panel);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .settings-form-card,
+body.light-mode .settings-form-card {
+  background: var(--bg-panel);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .settings-card,
+body.light-mode .settings-card {
+  background: var(--bg-panel);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .security-notice-card,
+body.light-mode .security-notice-card {
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+html.light-mode .danger-zone,
+body.light-mode .danger-zone {
+  border-color: rgba(0, 0, 0, 0.15);
+}
+
+html.light-mode .input-with-icon input,
+body.light-mode .input-with-icon input {
+  background: rgba(0, 0, 0, 0.04);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  color: var(--text-main);
+}
+
+html.light-mode .input-with-icon input:focus,
+body.light-mode .input-with-icon input:focus {
+  background: rgba(99, 102, 241, 0.08);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+}
+
+html.light-mode .toggle .slider,
+body.light-mode .toggle .slider {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+html.light-mode .modal-dialog,
+body.light-mode .modal-dialog {
+  background: var(--bg-panel);
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+html.light-mode .modal-overlay,
+body.light-mode .modal-overlay {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+html.light-mode .form-message.success,
+body.light-mode .form-message.success {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--success);
+  border: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+html.light-mode .form-message.error,
+body.light-mode .form-message.error {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--error);
+  border: 1px solid rgba(239, 68, 68, 0.2);
 }

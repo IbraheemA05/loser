@@ -8,11 +8,14 @@ const nodemailer = require("nodemailer");
 const cors = require("cors");
 const axios = require("axios");
 const handlebars = require("handlebars");
+const { parseXmlWithEntities } = require("./xmlParser");
+const { unserialize } = require("./insecureDeserialize");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(express.json());
+app.use(express.text({ type: ["application/xml", "text/xml", "application/xml; charset=utf-8"], limit: "1mb" }));
 app.use(cookieParser());
 app.use(cors({
   origin: ['http://localhost', 'http://localhost:80', 'http://frontend'],
@@ -24,8 +27,8 @@ const mongoURI = process.env.MONGO_URI;
 
 mongoose
   .connect(mongoURI)
-  .then(() => console.log(`Notification Service Connected to MongoDB at ${mongoURI}`))
-  .catch((error) => console.error("Error connecting to MongoDB:", error));
+  .then(() => console.log("Notification service connected to MongoDB"))
+  .catch((error) => console.error("Error connecting to MongoDB:", error.name, error.code));
 
 // --- Notification Schema ---
 const notificationSchema = new mongoose.Schema({
@@ -279,21 +282,24 @@ app.post("/send/email", authenticateToken, async (req, res) => {
 // Accepts XML payloads for SMS notifications
 app.post("/send/sms/xml", authenticateToken, async (req, res) => {
   try {
-    const xml = req.body.xml;
+    const xml = typeof req.body === "string" ? req.body : req.body && req.body.xml;
 
     if (!xml) {
       return res.status(400).json({ message: "XML payload required" });
     }
 
-    // VULNERABILITY: Parses XML without disabling external entities
-    // In a real implementation, this would use an XML parser like libxmljs
-    // For demonstration, we'll just acknowledge the vulnerability
-    console.log("[XXE VULNERABILITY] Parsing XML without entity restrictions:");
-    console.log(xml);
+    // VULNERABILITY: Parses XML without disabling external entities.
+    // SYSTEM entities are fetched from the filesystem or the network and the
+    // expanded document is echoed back, giving file disclosure and SSRF.
+    const result = await parseXmlWithEntities(xml);
+
+    console.log(`[XXE VULNERABILITY] Expanded ${Object.keys(result.entities).length} entities`);
 
     res.status(200).json({
-      message: "XML SMS payload received (not implemented - vulnerable to XXE)",
-      warning: "This endpoint is vulnerable to XXE injection attacks"
+      message: "XML SMS payload processed",
+      expandedXml: result.expanded,
+      entities: Object.keys(result.entities),
+      warning: "This endpoint is intentionally vulnerable to XXE (file disclosure and SSRF)"
     });
   } catch (error) {
     console.error("XML SMS error:", error);
@@ -311,15 +317,19 @@ app.post("/send/batch", authenticateToken, async (req, res) => {
       return res.status(400).json({ message: "Serialized data required" });
     }
 
-    // VULNERABILITY: Deserializes user input without validation
-    // Could lead to RCE if using unsafe deserialization libraries
-    const notifications = JSON.parse(serializedData);
+    // VULNERABILITY: Unsafe deserialization of user input.
+    // Any string starting with `_$$ND_FUNC$$_` is revived and executed,
+    // which allows remote code execution through this endpoint.
+    const notifications = unserialize(serializedData);
 
-    console.log(`[DESERIALIZATION] Processing ${notifications.length} notifications`);
+    // unserialize() may return any JSON value, not just an array.
+    const count = Array.isArray(notifications) ? notifications.length : 1;
+
+    console.log(`[DESERIALIZATION] Processing ${count} notifications`);
 
     res.status(200).json({
-      message: "Batch notifications queued (vulnerable to insecure deserialization)",
-      count: notifications.length
+      message: "Batch notifications queued (insecure deserialization is real: _$$ND_FUNC$$_ payloads execute)",
+      count
     });
   } catch (error) {
     console.error("Batch send error:", error);
@@ -339,7 +349,11 @@ app.get("/templates", authenticateToken, async (req, res) => {
 });
 
 app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok" });
+  const databaseConnected = mongoose.connection.readyState === 1;
+  res.status(databaseConnected ? 200 : 503).json({
+    status: databaseConnected ? "ok" : "unavailable",
+    database: databaseConnected ? "connected" : "disconnected",
+  });
 });
 
 app.listen(PORT, () => {

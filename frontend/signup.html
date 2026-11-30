@@ -1,18 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light-mode">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sign Up - MicroSec</title>
     <meta name="description" content="Create your MicroSec account" />
-    <link rel="stylesheet" href="css/simple-bw-auth.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+<link rel="stylesheet" href="css/simple-bw-auth.css?v=3" />
+  <link rel="stylesheet" href="css/toast.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
   </head>
-  <body>
+  <body class="light-mode">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <div class="auth-container">
-      <div class="auth-box">
-        <a href="index.html" class="auth-logo">
-          <i class="fa-solid fa-shield-halved"></i>
+      <div class="auth-box" id="main-content">
+        <a href="index.html" class="auth-logo" aria-label="MicroSec Home">
+          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
           <span>MicroSec</span>
         </a>
         <h2>Create Account</h2>
@@ -20,25 +22,25 @@
         
         <div id="form-feedback" class="form-feedback" style="display: none;"></div>
         
-        <form id="signup-form">
+        <form id="signup-form" novalidate>
           <div class="input-group">
             <label for="username">Username</label>
-            <input type="text" id="username" name="username" placeholder="Choose a username" required />
+            <input type="text" id="username" name="username" placeholder="Choose a username" required autocomplete="username" aria-describedby="username-hint" />
           </div>
           <div class="input-group">
             <label for="email">Email</label>
-            <input type="email" id="email" name="email" placeholder="Enter your email address" required />
+            <input type="email" id="email" name="email" placeholder="Enter your email address" required autocomplete="email" aria-describedby="email-hint" />
           </div>
           <div class="input-group">
             <label for="password">Password</label>
-            <input type="password" id="password" name="password" placeholder="Create a strong password" required />
+            <input type="password" id="password" name="password" placeholder="Create a strong password" required autocomplete="new-password" aria-describedby="password-hint" />
           </div>
           <div class="input-group">
             <label for="confirmPassword">Confirm Password</label>
-            <input type="password" id="confirmPassword" name="confirmPassword" placeholder="Confirm your password" required />
+            <input type="password" id="confirmPassword" name="confirmPassword" placeholder="Confirm your password" required autocomplete="new-password" aria-describedby="confirm-password-hint" />
           </div>
-          <button type="submit" class="auth-btn">
-            Create Account <i class="fa-solid fa-arrow-right" style="margin-left: 0.5rem;"></i>
+          <button type="submit" class="auth-btn" aria-label="Create your account">
+            Create Account <i class="fa-solid fa-arrow-right" style="margin-left: 0.5rem;" aria-hidden="true"></i>
           </button>
         </form>
         
@@ -49,5 +51,6 @@
     </div>
 
     <script type="module" src="js/auth.js"></script>
+  <script src="js/toast.js"></script>
   </body>
 </html>

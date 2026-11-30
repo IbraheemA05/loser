@@ -1,92 +1,195 @@
 services:
+  mongo:
+    image: mongo:7.0
+    container_name: mongo
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - internal-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   frontend:
-    build: ./frontend
+    image: ${DOCKER_USERNAME:-local}/frontend-service:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     container_name: frontend-service
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
+    environment:
+      AUTH_SERVICE_HOSTPORT: auth-service:3000
+      SETTINGS_SERVICE_HOSTPORT: settings-service:4000
+      NOTIFICATION_SERVICE_HOSTPORT: notification-service:5000
+      UPLOAD_SERVICE_HOSTPORT: upload-service:6000
     networks:
       - external-net
     depends_on:
       auth-service:
         condition: service_healthy
+      settings-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      upload-service:
+        condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:80/health" ]
-      interval: 30s
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/health"]
+      interval: 10s
       timeout: 5s
       retries: 3
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend
+          target: /usr/share/nginx/html
+          ignore:
+            - node_modules/
+            - Dockerfile
+            - nginx.conf
+            - package.json
+            - package-lock.json
+        - action: rebuild
+          path: ./frontend
 
   auth-service:
-    build: ./auth
+    image: ${DOCKER_USERNAME:-local}/auth-service:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: auth/Dockerfile
     container_name: auth-service
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     env_file:
-      - ./auth/.env
+      - path: ./auth/.env.example
+        required: true
+    environment:
+      MONGO_URI: ${COMPOSE_MONGO_URI:-mongodb://mongo:27017/microservices}
+      MONGO_DB_NAME: ${COMPOSE_MONGO_DB_NAME:-microservices}
+      JWT_SECRET: ${COMPOSE_JWT_SECRET:-local-development-only-change-me}
+      NODE_ENV: development
+      PORT: "3000"
     networks:
       - external-net
       - internal-net
+    depends_on:
+      mongo:
+        condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:3000/health" ]
-      interval: 30s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
+    develop:
+      watch:
+        - action: rebuild
+          path: ./auth
 
   settings-service:
-    build: ./setting
+    image: ${DOCKER_USERNAME:-local}/settings-service:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: setting/Dockerfile
     container_name: settings-service
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     env_file:
-      - ./setting/.env
+      - path: ./setting/.env.example
+        required: true
+    environment:
+      MONGO_URI: ${COMPOSE_MONGO_URI:-mongodb://mongo:27017/microservices}
+      MONGO_DB_NAME: ${COMPOSE_MONGO_DB_NAME:-microservices}
+      JWT_SECRET: ${COMPOSE_JWT_SECRET:-local-development-only-change-me}
+      NODE_ENV: development
+      PORT: "4000"
     networks:
       - internal-net
       - external-net
     depends_on:
-      auth-service:
+      mongo:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:4000/health" ]
-      interval: 30s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
+    develop:
+      watch:
+        - action: rebuild
+          path: ./setting
 
   notification-service:
-    build: ./notification
+    image: ${DOCKER_USERNAME:-local}/notification-service:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: notification/Dockerfile
     container_name: notification-service
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     env_file:
-      - ./notification/.env
+      - path: ./notification/.env.example
+        required: true
+    environment:
+      MONGO_URI: ${COMPOSE_MONGO_URI:-mongodb://mongo:27017/microservices}
+      MONGO_DB_NAME: ${COMPOSE_MONGO_DB_NAME:-microservices}
+      JWT_SECRET: ${COMPOSE_JWT_SECRET:-local-development-only-change-me}
+      NODE_ENV: development
+      PORT: "5000"
     networks:
       - internal-net
       - external-net
     depends_on:
-      auth-service:
+      mongo:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:5000/health" ]
-      interval: 30s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
+    develop:
+      watch:
+        - action: rebuild
+          path: ./notification
 
   upload-service:
-    build: ./upload
+    image: ${DOCKER_USERNAME:-local}/upload-service:${IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: upload/Dockerfile
     container_name: upload-service
     ports:
-      - "6000:6000"
+      - "127.0.0.1:6000:6000"
     env_file:
-      - ./upload/.env
+      - path: ./upload/.env.example
+        required: true
+    environment:
+      MONGO_URI: ${COMPOSE_MONGO_URI:-mongodb://mongo:27017/microservices}
+      MONGO_DB_NAME: ${COMPOSE_MONGO_DB_NAME:-microservices}
+      JWT_SECRET: ${COMPOSE_JWT_SECRET:-local-development-only-change-me}
+      NODE_ENV: development
+      PORT: "6000"
+    volumes:
+      - upload_data:/app/uploads
     networks:
       - internal-net
       - external-net
     depends_on:
-      auth-service:
+      mongo:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:6000/health" ]
-      interval: 30s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:6000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
+    develop:
+      watch:
+        - action: rebuild
+          path: ./upload
 
 networks:
   internal-net:
@@ -97,3 +200,4 @@ networks:
 
 volumes:
   mongo_data:
+  upload_data:

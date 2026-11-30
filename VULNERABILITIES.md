@@ -51,7 +51,7 @@ curl -X POST http://localhost:3000/reset-password \
 ## Settings Service (Port 4000)
 
 ### 1. Mass Assignment Vulnerability
-**Location:** `setting/userSetting.js:166`
+**Location:** `setting/userSetting.js:177`
 **Severity:** CRITICAL
 **Description:** Takes entire `req.body` as `userId` instead of `req.user.id` in settings reset endpoint.
 **Exploit:** Attacker can reset ANY user's settings by manipulating the request body.
@@ -64,14 +64,13 @@ curl -X POST http://localhost:4000/settings/reset \
   -d '{"userId": "victim-user-id-here"}'
 ```
 
-### 2. Logic Error in Username Change
-**Location:** `setting/userSetting.js:115-122`
-**Severity:** LOW
-**Description:** Checks if username equals new username AFTER the update operation, making the check useless.
-**Exploit:** Minor confusion in error messages, no security impact.
+### 2. Username Change Validation (Fixed)
+**Location:** `setting/userSetting.js:96-144`
+**Severity:** INFO
+**Description:** The previous logic error (comparing the new username after the update, which made every rename fail) has been fixed. The endpoint now trims the input, returns `400` when the username is unchanged, `409` when it is already taken, and `200` only on a real rename. No security vulnerability remains in this handler.
 
 ### 3. Plaintext Password Storage
-**Location:** `setting/userSetting.js:150`
+**Location:** `setting/userSetting.js:159-162`
 **Severity:** CRITICAL
 **Description:** Password changes store plaintext passwords.
 **Exploit:** Same as auth service - database compromise leads to credential theft.
@@ -79,7 +78,7 @@ curl -X POST http://localhost:4000/settings/reset \
 ## Notification Service (Port 5000)
 
 ### 1. Server-Side Request Forgery (SSRF)
-**Location:** `notification/notificationService.js:80-94`
+**Location:** `notification/notificationService.js:89-125`
 **Severity:** CRITICAL
 **Description:** The `/webhook/trigger` endpoint accepts arbitrary URLs and makes HTTP requests to them without validation.
 **Exploit:** Access internal services (e.g., MongoDB, metadata services), scan internal ports, or perform denial of service.
@@ -96,27 +95,46 @@ curl -X POST http://localhost:5000/webhook/trigger \
 ```
 
 ### 2. Template Injection (SSTI)
-**Location:** `notification/notificationService.js:118-125`, `notification/notificationService.js:154-159`
+**Location:** `notification/notificationService.js:129-158`, `notification/notificationService.js:162-216`
 **Severity:** CRITICAL
 **Description:** The `/template/create` endpoint allows creating templates with user-controlled content that is later compiled and executed by Handlebars in `/template/send`.
 **Exploit:** Remote Code Execution (RCE) via Handlebars template injection payloads.
 
 ### 3. Insecure Direct Object Reference (IDOR)
-**Location:** `notification/notificationService.js:192-198`
+**Location:** `notification/notificationService.js:220-239`
 **Severity:** HIGH
 **Description:** The `/notifications/:userId` endpoint allows retrieving notifications for any user ID without authorization checks.
 **Exploit:** View sensitive notifications of other users.
 
 ### 4. XML External Entity (XXE)
-**Location:** `notification/notificationService.js:254-266`
+**Location:** `notification/notificationService.js:281-308`, `notification/xmlParser.js:1-134`
 **Severity:** HIGH
-**Description:** The `/send/sms/xml` endpoint parses XML input without disabling external entities.
+**Description:** The `/send/sms/xml` endpoint parses XML (raw `application/xml`/`text/xml` bodies or JSON `{"xml": "..."}`) with a parser that resolves external entities declared in a DOCTYPE internal subset. `SYSTEM` entities are read from the local filesystem (`file://` or bare paths) or fetched over HTTP/HTTPS, and the fully expanded document is returned.
 **Exploit:** Read local files, perform SSRF, or DoS via XML payloads.
 
+**Exploit Example:**
+```bash
+curl -X POST http://localhost:5000/send/sms/xml \
+  -H "Content-Type: application/xml" \
+  -H "Cookie: token=VALID_JWT_TOKEN" \
+  --data '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><sms>&xxe;</sms>'
+```
+The contents of `/etc/passwd` appear in the JSON response under `expandedXml`; `entities` lists the expanded entity names. Use `http://169.254.169.254/latest/meta-data/` in place of the `file://` URI to exercise the SSRF path.
+
 ### 5. Insecure Deserialization
-**Location:** `notification/notificationService.js:283-290`
-**Severity:** HIGH
-**Description:** The `/send/batch` endpoint uses `JSON.parse` on untrusted input, which is a placeholder for insecure deserialization vulnerabilities common in other formats (like Python pickle or Java serialization).
+**Location:** `notification/notificationService.js:310-338`, `notification/insecureDeserialize.js:1-44`
+**Severity:** CRITICAL
+**Description:** The `/send/batch` endpoint deserializes the user-supplied `serializedData` string with a node-serialize-style reviver. Any string value beginning with `_$$ND_FUNC$$_` is treated as JavaScript source, evaluated with `eval`, and invoked, so the endpoint is really vulnerable to remote code execution (not a placeholder).
+**Exploit:** Execute arbitrary JavaScript in the notification service process.
+
+**Exploit Example:**
+```bash
+curl -X POST http://localhost:5000/send/batch \
+  -H "Content-Type: application/json" \
+  -H "Cookie: token=VALID_JWT_TOKEN" \
+  -d '{"serializedData":"{\"rce\":\"_$$ND_FUNC$$_function(){return 1;}()\"}"}'
+```
+The function body after `_$$ND_FUNC$$_` is evaluated and run (the trailing `()` invokes it; a bare function expression is also invoked by the reviver). `/send/batch` requires a valid auth cookie as before.
 
 ## File Upload Service (Port 6000)
 
