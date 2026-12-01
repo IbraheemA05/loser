@@ -1,0 +1,18 @@
+FROM node:22-alpine
+
+ENV NODE_ENV=production
+ENV PORT=8080
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+RUN mkdir -p public/css public/js
+COPY --chown=node:node *.html ./public/
+COPY --chown=node:node css/ ./public/css/
+COPY --chown=node:node js/ ./public/js/
+COPY --chown=node:node vercel-server.js ./
+
+EXPOSE 8080
+USER node
+CMD ["node", "vercel-server.js"]

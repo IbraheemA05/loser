@@ -9,6 +9,10 @@
   "scripts": {
     "start": "live-server --proxy=/auth/:http://localhost:3000/ --proxy=/api/settings/:http://localhost:4000/ --proxy=/api/notifications/:http://localhost:5000/ --proxy=/api/uploads/:http://localhost:6000/"
   },
+  "dependencies": {
+    "express": "4.22.3",
+    "helmet": "8.3.0"
+  },
   "devDependencies": {
     "live-server": "^1.2.2"
   },

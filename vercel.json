@@ -1,0 +1,64 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "auth": {
+      "root": "auth",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel"
+    },
+    "frontend": {
+      "root": "frontend",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "auth",
+          "format": "url",
+          "env": "AUTH_SERVICE_URL"
+        },
+        {
+          "type": "service",
+          "service": "setting",
+          "format": "url",
+          "env": "SETTINGS_SERVICE_URL"
+        },
+        {
+          "type": "service",
+          "service": "notification",
+          "format": "url",
+          "env": "NOTIFICATION_SERVICE_URL"
+        },
+        {
+          "type": "service",
+          "service": "upload",
+          "format": "url",
+          "env": "UPLOAD_SERVICE_URL"
+        }
+      ]
+    },
+    "notification": {
+      "root": "notification",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel"
+    },
+    "setting": {
+      "root": "setting",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel"
+    },
+    "upload": {
+      "root": "upload",
+      "runtime": "container",
+      "entrypoint": "Dockerfile.vercel"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
+}

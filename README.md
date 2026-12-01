@@ -29,6 +29,7 @@ Requirements: Node.js 22+, npm, and Docker Compose v2.
 
 ```sh
 npm ci
+npm ci --omit=dev --prefix frontend
 docker compose up --build --detach --wait
 MONGO_URI=mongodb://127.0.0.1:27017/microservices MONGO_DB_NAME=microservices npm run migrate
 npm test
@@ -80,6 +81,22 @@ Migrations in `db/migrations/` execute in sorted order and are recorded in the `
 - Use GitHub Actions secrets for CI credentials and Render environment variables for service credentials.
 - This repository previously tracked service `.env` files. Their removal from the current tree does **not** erase old Git history or existing clones. Rotate any real credentials that may have been present; review repository history and coordinate any history cleanup with collaborators.
 - Do not print connection strings in logs. Service connection logs report status without echoing the configured URI.
+
+## Vercel multi-service deployment
+
+The root `vercel.json` configures five container services. Service names match their repository directories: `auth`, `frontend`, `notification`, `setting`, and `upload`. Only `frontend` has a public rewrite; it serves the static pages and proxies `/auth/*`, `/api/settings/*`, `/api/notifications/*`, and `/api/uploads/*` to internal backends. Those existing prefixes are stripped before requests reach each backend's root-level Express routes.
+
+The frontend declares bindings to all four API services. Vercel injects the `AUTH_SERVICE_URL`, `SETTINGS_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, and `UPLOAD_SERVICE_URL` variables at runtime; do not define or hardcode these values yourself. The frontend server reads them when handling each API request. No backend-to-backend calls were found in the current code, so no backend bindings are configured.
+
+To deploy:
+
+1. Create a Vercel project connected to this repository with the repository root as the project root. Keep the service roots and `Dockerfile.vercel` entrypoints defined in `vercel.json`.
+2. Configure `MONGO_URI` and `JWT_SECRET` as encrypted project environment variables for every environment in which the services will run. The same JWT secret must be shared by all services. The MongoDB provider must accept network connections from Vercel.
+3. Configure `PORT=8080` for the Vercel services so the application listeners and container runtime use the same port.
+4. Run the migrations against the target database before deploying: `MONGO_URI="mongodb://your-db-host:27017/microservices" MONGO_DB_NAME=microservices npm run migrate`. Do not run this against a production database unless that is the intended deployment target.
+5. Test locally with `vercel dev` (requires the Vercel CLI and a working Docker daemon); Vercel injects service bindings for local service requests.
+
+Vercel's container services are currently a beta feature and scale like functions rather than persistent servers. The upload service writes to local disk, which is not durable or shared across scaled instances; use object storage before relying on uploads in a deployed environment. The services are intentionally vulnerable, so restrict access and do not use real accounts or files.
 
 ## CI/CD and image verification
 
