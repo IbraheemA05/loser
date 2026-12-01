@@ -90,6 +90,7 @@ Pull requests to `main` and pushes to `main`:
 3. Generate CycloneDX SBOMs and upload them with the exact tested image archive.
 4. On `main`, run an optional Snyk dependency scan if `SNYK_TOKEN` is configured. Vulnerability findings are warnings; scanner/API failures fail the job.
 5. On `main`, publish the tested images to Docker Hub, sign and verify each immutable registry digest with keyless Cosign, attest the associated SBOM, and request Render deployments by digest.
+6. On main-branch pushes and manual runs, send a Telegram summary of the verify, Snyk, publish, and deploy job outcomes. Missing Telegram credentials produce a warning and skip the notification.
 
 Configure these GitHub Actions secrets:
 
@@ -98,6 +99,8 @@ Configure these GitHub Actions secrets:
 | `DOCKERHUB_USERNAME` | Yes for publishing | Docker Hub account owning the five image repositories |
 | `DOCKERHUB_TOKEN` | Yes for publishing | Docker Hub access token with permission to push those repositories |
 | `SNYK_TOKEN` | Optional | Enables the Snyk dependency scan on `main` |
+| `TELEGRAM_BOT_TOKEN` | Optional | Telegram bot token for pipeline status notifications |
+| `TELEGRAM_CHAT_ID` | Optional | Telegram chat or channel receiving pipeline status notifications |
 | `RENDER_AUTH_DEPLOY_HOOK` | Optional for deployment | Auth service deploy hook URL |
 | `RENDER_SETTINGS_DEPLOY_HOOK` | Optional for deployment | Settings service deploy hook URL |
 | `RENDER_NOTIFICATION_DEPLOY_HOOK` | Optional for deployment | Notification service deploy hook URL |
@@ -105,6 +108,8 @@ Configure these GitHub Actions secrets:
 | `RENDER_FRONTEND_DEPLOY_HOOK` | Optional for deployment | Frontend deploy hook URL |
 
 If any Render hook is missing, CI publishes and signs the images but skips the deploy requests with a warning. Keep the workflow's `main` branch protected so only reviewed changes can access release credentials.
+
+Telegram notifications are sent only from the main branch or manual workflow runs, and include job statuses plus a link to the run. The workflow never sends source code, secrets, or scanner report contents to Telegram.
 
 ## Render deployment
 

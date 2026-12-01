@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -137,6 +139,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Check Snyk configuration
         id: snyk-token
@@ -300,3 +304,54 @@ jobs:
               --output /dev/null
             echo "Queued Render deployment for $service at its signed digest."
           done < release-images.txt
+
+  telegram:
+    name: Telegram pipeline notification
+    runs-on: ubuntu-latest
+    needs: [verify, snyk, publish, deploy-render]
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    steps:
+      - name: Send pipeline summary
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          SNYK_RESULT: ${{ needs.snyk.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          DEPLOY_RESULT: ${{ needs.deploy-render.result }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::Telegram notification skipped; configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to enable it."
+            exit 0
+          fi
+
+          status="success"
+          for result in "$VERIFY_RESULT" "$SNYK_RESULT" "$PUBLISH_RESULT" "$DEPLOY_RESULT"; do
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+              status="failure"
+              break
+            fi
+          done
+
+          message="CI/CD ${status}
+          Repository: ${REPOSITORY}
+          Branch: ${BRANCH}
+          Verify: ${VERIFY_RESULT}
+          Snyk: ${SNYK_RESULT}
+          Publish/sign: ${PUBLISH_RESULT}
+          Render deploy: ${DEPLOY_RESULT}
+          Run: https://github.com/${REPOSITORY}/actions/runs/${RUN_ID}"
+
+          response="$(curl --fail --silent --show-error \
+            --request POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${message}")"
+          if ! printf '%s' "$response" | jq --exit-status '.ok == true' >/dev/null; then
+            echo "::error::Telegram API rejected the pipeline notification."
+            exit 1
+          fi
+          echo "Telegram pipeline summary sent."
