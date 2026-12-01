@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en" class="light-mode">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings | MicroSec</title>
+  <meta name="description" content="Manage your MicroSec account settings, profile information, security preferences, and application configuration." />
+  <link rel="stylesheet" href="css/simple-bw.css?v=5" />
+  <link rel="stylesheet" href="css/simple-bw-settings.css?v=3" />
+  <link rel="stylesheet" href="css/toast.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+</head>
+<body class="dashboard-page light-mode">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div class="sidebar-overlay" id="sidebar-overlay" aria-hidden="true"></div>
+  
+  <!-- Sidebar -->
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="sidebar-header">
+      <a href="index.html" class="logo" aria-label="MicroSec Home">
+        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+        <span>MicroSec</span>
+      </a>
+    </div>
+    
+    <nav class="sidebar-nav" aria-label="Settings sections">
+      <a href="dashboard.html" class="nav-item" data-section="overview" role="tab" aria-selected="false" aria-controls="section-overview">
+        <i class="fa-solid fa-grip" aria-hidden="true"></i>
+        <span>Overview</span>
+      </a>
+      <a href="dashboard.html#profile" class="nav-item" data-section="profile" role="tab" aria-selected="false" aria-controls="section-profile">
+        <i class="fa-solid fa-user" aria-hidden="true"></i>
+        <span>Profile</span>
+      </a>
+      <a href="dashboard.html#services" class="nav-item" data-section="services" role="tab" aria-selected="false" aria-controls="section-services">
+        <i class="fa-solid fa-cubes" aria-hidden="true"></i>
+        <span>Services</span>
+      </a>
+      <a href="settings.html" class="nav-item active" data-section="settings" role="tab" aria-selected="true" aria-controls="section-settings">
+        <i class="fa-solid fa-gear" aria-hidden="true"></i>
+        <span>Settings</span>
+      </a>
+    </nav>
+    
+    <div class="sidebar-footer">
+      <button class="logout-btn" id="logout-btn" aria-label="Log out of your account">
+        <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+        <span>Logout</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="dashboard-main" id="main-content">
+    
+    <!-- Top Bar -->
+    <header class="dashboard-header">
+      <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="sidebar">
+        <i class="fa-solid fa-bars" aria-hidden="true"></i>
+      </button>
+      <div class="page-title">
+        <i class="fa-solid fa-gear" aria-hidden="true"></i>
+        <h2>Account Settings</h2>
+      </div>
+      <div class="search-bar" role="search" aria-label="Search settings">
+        <i class="fa-solid fa-search" aria-hidden="true"></i>
+        <input type="text" placeholder="Search settings..." aria-label="Search settings" aria-autocomplete="list" aria-controls="search-results" />
+        <div class="search-results" id="search-results" role="listbox" aria-label="Search results" style="display: none;"></div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="notification-btn" aria-label="Notifications" aria-expanded="false" aria-haspopup="true"><i class="fa-solid fa-bell" aria-hidden="true"></i></button>
+        <div class="user-menu" id="user-menu" role="button" tabindex="0" aria-label="User menu" aria-expanded="false" aria-haspopup="true">
+          <div class="user-avatar" id="user-avatar" aria-hidden="true">U</div>
+          <span id="header-username">User</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Settings Content -->
+    <div class="dashboard-content settings-content" role="tabpanel" aria-label="Settings content">
+      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="index.html"><i class="fa-solid fa-house" aria-hidden="true"></i> Home</a>
+        <span class="separator"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+        <a href="dashboard.html">Dashboard</a>
+        <span class="separator"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+        <span class="current">Settings</span>
+      </nav>
+      
+      <!-- Settings Navigation Tabs -->
+      <div class="settings-tabs" role="tablist" aria-label="Settings categories">
+        <button class="settings-tab active" data-tab="profile-tab" id="profile-tab-btn" role="tab" aria-selected="true" aria-controls="profile-tab" aria-label="Profile settings">
+          <i class="fa-solid fa-user-circle" aria-hidden="true"></i>
+          <span>Profile</span>
+        </button>
+        <button class="settings-tab" data-tab="security-tab" id="security-tab-btn" role="tab" aria-selected="false" aria-controls="security-tab" aria-label="Security settings">
+          <i class="fa-solid fa-shield-alt" aria-hidden="true"></i>
+          <span>Security</span>
+        </button>
+        <button class="settings-tab" data-tab="preferences-tab" id="preferences-tab-btn" role="tab" aria-selected="false" aria-controls="preferences-tab" aria-label="Preferences">
+          <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+          <span>Preferences</span>
+        </button>
+      </div>
+
+      <!-- ===================== -->
+      <!-- Profile Tab Section -->
+      <!-- ===================== -->
+      <section id="profile-tab" class="settings-section active" role="tabpanel" aria-labelledby="profile-tab-btn">
+        <div class="section-header-card">
+          <h1><i class="fa-solid fa-user-circle" aria-hidden="true"></i> Profile Information</h1>
+          <p class="section-description">View and manage your account details</p>
+        </div>
+
+        <!-- Profile Card Display -->
+        <div class="profile-display-card" id="profile-display-card">
+          <div class="profile-loading" id="profile-loading">
+            <div class="spinner"></div>
+            <p>Loading profile...</p>
+          </div>
+          
+          <div class="profile-loaded" id="profile-loaded" style="display: none;">
+            <div class="profile-avatar-large" id="profile-avatar-large">U</div>
+            <div class="profile-details">
+              <div class="profile-main-info">
+                <h2 id="profile-display-username">Username</h2>
+                <span class="profile-badge"><i class="fa-solid fa-check-circle" aria-hidden="true"></i> Verified</span>
+              </div>
+              <div class="profile-detail-row">
+                <i class="fa-solid fa-envelope" aria-hidden="true"></i>
+                <span id="profile-display-email">user@example.com</span>
+              </div>
+              <div class="profile-detail-row">
+                <i class="fa-solid fa-calendar" aria-hidden="true"></i>
+                <span id="profile-display-joined">Member since ...</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="profile-error" id="profile-error" style="display: none;">
+            <i class="fa-solid fa-exclamation-triangle" aria-hidden="true"></i>
+            <p id="profile-error-message">Failed to load profile</p>
+            <button class="btn-secondary btn-sm" id="retry-profile-btn">
+              <i class="fa-solid fa-refresh" aria-hidden="true"></i> Retry
+            </button>
+          </div>
+        </div>
+
+        <!-- Change Username Form -->
+        <div class="settings-form-card">
+          <div class="form-card-header">
+            <div class="form-card-icon">
+              <i class="fa-solid fa-edit" aria-hidden="true"></i>
+            </div>
+            <div class="form-card-title">
+              <h3>Change Username</h3>
+              <p>Update your display name across the platform</p>
+            </div>
+          </div>
+          
+          <form id="change-username-form" class="settings-form" novalidate>
+            <div class="form-group">
+              <label for="new-username">New Username</label>
+              <div class="input-with-icon">
+                <i class="fa-solid fa-at" aria-hidden="true"></i>
+                <input 
+                  type="text" 
+                  id="new-username" 
+                  name="username"
+                  placeholder="Enter your new username" 
+                  minlength="3"
+                  maxlength="30"
+                  required 
+                  autocomplete="username"
+                  aria-describedby="username-hint"
+                />
+              </div>
+              <span class="input-hint" id="username-hint">3-30 characters, alphanumeric and underscores only</span>
+            </div>
+            
+            <div class="form-actions">
+              <button type="submit" class="btn-primary" id="submit-username-btn" aria-label="Update username">
+                <i class="fa-solid fa-save" aria-hidden="true"></i>
+                <span>Update Username</span>
+              </button>
+            </div>
+            
+            <div class="form-message" id="username-message" aria-live="polite"></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===================== -->
+      <!-- Security Tab Section -->
+      <!-- ===================== -->
+      <section id="security-tab" class="settings-section" role="tabpanel" aria-labelledby="security-tab-btn">
+        <div class="section-header-card">
+          <h1><i class="fa-solid fa-shield-alt" aria-hidden="true"></i> Security Settings</h1>
+          <p class="section-description">Manage your account security and credentials</p>
+        </div>
+
+        <!-- Change Password Form -->
+        <div class="settings-form-card">
+          <div class="form-card-header">
+            <div class="form-card-icon security">
+              <i class="fa-solid fa-key" aria-hidden="true"></i>
+            </div>
+            <div class="form-card-title">
+              <h3>Change Password</h3>
+              <p>Update your password to keep your account secure</p>
+            </div>
+          </div>
+          
+          <form id="change-password-form" class="settings-form" novalidate>
+            <div class="form-group">
+              <label for="new-password">New Password</label>
+              <div class="input-with-icon password-input-wrapper">
+                <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                <input 
+                  type="password" 
+                  id="new-password" 
+                  name="password"
+                  placeholder="Enter your new password" 
+                  minlength="8"
+                  required 
+                  autocomplete="new-password"
+                  aria-describedby="new-password-hint"
+                />
+                <button type="button" class="toggle-password" data-target="new-password" aria-label="Show password">
+                  <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                </button>
+              </div>
+              <span class="input-hint" id="new-password-hint">Minimum 8 characters</span>
+            </div>
+
+            <div class="form-group">
+              <label for="confirm-password">Confirm Password</label>
+              <div class="input-with-icon password-input-wrapper">
+                <i class="fa-solid fa-lock-open" aria-hidden="true"></i>
+                <input 
+                  type="password" 
+                  id="confirm-password" 
+                  name="confirmPassword"
+                  placeholder="Confirm your new password" 
+                  minlength="8"
+                  required 
+                  autocomplete="new-password"
+                  aria-describedby="confirm-password-hint"
+                />
+                <button type="button" class="toggle-password" data-target="confirm-password" aria-label="Show password">
+                  <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                </button>
+              </div>
+              <span class="input-hint" id="confirm-password-hint">Re-enter your password to confirm</span>
+            </div>
+
+            <!-- Password Strength Indicator -->
+            <div class="password-strength" id="password-strength" aria-live="polite" aria-label="Password strength">
+              <div class="strength-bar" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                <div class="strength-fill" id="strength-fill"></div>
+              </div>
+              <span class="strength-text" id="strength-text">Enter a password</span>
+            </div>
+            
+            <div class="form-actions">
+              <button type="submit" class="btn-primary" id="submit-password-btn" aria-label="Update password">
+                <i class="fa-solid fa-shield-alt" aria-hidden="true"></i>
+                <span>Update Password</span>
+              </button>
+            </div>
+            
+            <div class="form-message" id="password-message" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <!-- Security Notice -->
+        <div class="security-notice-card">
+          <div class="notice-icon">
+            <i class="fa-solid fa-info-circle" aria-hidden="true"></i>
+          </div>
+          <div class="notice-content">
+            <h4>Security Recommendations</h4>
+            <ul>
+              <li>Use a unique password you haven't used elsewhere</li>
+              <li>Include numbers, symbols, and mixed case letters</li>
+              <li>Avoid using personal information in your password</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== -->
+      <!-- Preferences Tab Section -->
+      <!-- ===================== -->
+      <section id="preferences-tab" class="settings-section" role="tabpanel" aria-labelledby="preferences-tab-btn">
+        <div class="section-header-card">
+          <h1><i class="fa-solid fa-sliders" aria-hidden="true"></i> Preferences</h1>
+          <p class="section-description">Customize your application experience</p>
+        </div>
+
+        <!-- Appearance Settings -->
+        <div class="settings-card">
+          <div class="settings-card-header">
+            <i class="fa-solid fa-moon" aria-hidden="true"></i>
+            <h3>Appearance</h3>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Dark Mode</span>
+              <span class="setting-description">Use dark theme throughout the application</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="dark-mode-toggle" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Notification Settings -->
+        <div class="settings-card">
+          <div class="settings-card-header">
+            <i class="fa-solid fa-bell" aria-hidden="true"></i>
+            <h3>Notifications</h3>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Email Alerts</span>
+              <span class="setting-description">Receive important updates via email</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="email-alerts-toggle" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Security Warnings</span>
+              <span class="setting-description">Get notified about security issues</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="security-warnings-toggle" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Reset Settings -->
+        <div class="settings-card danger-zone">
+          <div class="settings-card-header">
+            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+            <h3>Reset Settings</h3>
+          </div>
+          <p class="danger-description">
+            Reset all your preferences to their default values. This action cannot be undone.
+          </p>
+          <button class="btn-danger" id="reset-settings-btn" aria-label="Reset all settings to defaults" aria-expanded="false" aria-haspopup="dialog">
+            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+            <span>Reset to Defaults</span>
+          </button>
+          <div class="form-message" id="reset-message"></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Confirmation Modal -->
+  <div class="modal-overlay" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-message">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <i class="fa-solid fa-exclamation-triangle modal-warning-icon" aria-hidden="true"></i>
+        <h3 id="modal-title">Confirm Action</h3>
+      </div>
+      <div class="modal-body">
+        <p id="modal-message">Are you sure you want to proceed?</p>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="modal-cancel-btn" aria-label="Cancel">Cancel</button>
+        <button class="btn-danger" id="modal-confirm-btn" aria-label="Confirm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/settings.js?v=4"></script>
+  <script src="js/toast.js"></script>
+</body>
+</html>

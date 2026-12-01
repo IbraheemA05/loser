@@ -1,0 +1,18 @@
+{
+  "name": "frontend",
+  "version": "1.0.0",
+  "description": "Frontend",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.html",
+  "scripts": {
+    "start": "live-server --proxy=/auth/:http://localhost:3000/ --proxy=/api/settings/:http://localhost:4000/ --proxy=/api/notifications/:http://localhost:5000/ --proxy=/api/uploads/:http://localhost:6000/"
+  },
+  "devDependencies": {
+    "live-server": "^1.2.2"
+  },
+  "overrides": {
+    "braces@<=3.0.3": "3.0.3"
+  }
+}
