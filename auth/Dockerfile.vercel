@@ -2,6 +2,7 @@ FROM node:22-alpine
 
 ENV NODE_ENV=production
 ENV PORT=8080
+ENV REQUIRE_VERCEL_CONFIG=true
 WORKDIR /app
 
 COPY package.json package-lock.json ./

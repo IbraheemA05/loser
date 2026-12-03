@@ -10,9 +10,11 @@ const jwt = require("jsonwebtoken");
 const { v1: uuidv1 } = require("uuid"); const cookieParser = require("cookie-parser");
 const { notStrictEqual } = require("assert");
 const { error } = require("console");
+const { createPasswordResetUrl, getRuntimeConfig } = require("./runtimeConfig");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const mongoURI = process.env.MONGO_URI;
+const { jwtSecret: JWT_SECRET, publicAppUrl: APP_BASE_URL } = getRuntimeConfig();
 
 
 mongoose
@@ -50,10 +52,8 @@ const userSchema = new mongoose.Schema({
 
 const User = mongoose.model("User", userSchema);
 
-// VULNERABILITY (A02 - Cryptographic Failures): the signing secret silently falls
-// back to a hardcoded value, so a deployment that forgets JWT_SECRET still "works"
-// while every token can be forged.
-const JWT_SECRET = process.env.JWT_SECRET || "super-secret-jwt-key";
+// VULNERABILITY (A02 - Cryptographic Failures): local lab runs retain a hardcoded
+// fallback secret; Vercel deployments require an explicit JWT_SECRET.
 
 // VULNERABILITY (A07 - Identification and Authentication Failures): when signature
 // verification fails the payload is still trusted (jwt.decode does not verify
@@ -194,6 +194,7 @@ app.post("/password-reset/request", async (req, res, next) => {
     
     // Send email (if configured)
     if (process.env.user && process.env.pass) {
+      const resetUrl = createPasswordResetUrl(token, APP_BASE_URL);
       const transporter = nodemailer.createTransport({
         service: "gmail",
         auth: {
@@ -205,8 +206,8 @@ app.post("/password-reset/request", async (req, res, next) => {
         from: process.env.user,
         to: email,
         subject: "Password Reset Request",
-        text: `Click the following link to reset your password: http://localhost:8080/reset-password.html?token=${token}\n\nThis link will expire in 1 hour.`,
-        html: `<p>Click the following link to reset your password:</p><p><a href="http://localhost:8080/reset-password.html?token=${token}">Reset Password</a></p><p>This link will expire in 1 hour.</p>`,
+        text: `Click the following link to reset your password: ${resetUrl}\n\nThis link will expire in 1 hour.`,
+        html: `<p>Click the following link to reset your password:</p><p><a href="${resetUrl}">Reset Password</a></p><p>This link will expire in 1 hour.</p>`,
       };
       
       transporter.sendMail(mailOptions, (error, info) => {

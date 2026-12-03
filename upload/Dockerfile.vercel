@@ -4,12 +4,15 @@ ENV NODE_ENV=production
 ENV PORT=8080
 WORKDIR /app
 
+RUN apk add --no-cache file gzip unzip
+
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --chown=node:node *.js ./
 RUN mkdir -p /app/uploads && chown node:node /app/uploads
 
+ENV UPLOAD_STORAGE=vercel-blob
 EXPOSE 8080
 USER node
 CMD ["node", "uploadService.js"]

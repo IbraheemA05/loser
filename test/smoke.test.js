@@ -18,10 +18,26 @@ async function requestJson(path, options = {}) {
 }
 
 test("the deployed service routes support auth, profile, and service health checks", async (t) => {
+  let cookie;
+
   t.after(async () => {
     const client = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 5000 });
     try {
       await client.connect();
+      if (cookie) {
+        const filesResponse = await fetch(new URL("/api/uploads/files", baseUrl), {
+          headers: { cookie }
+        });
+        assert.equal(filesResponse.status, 200);
+        const fileList = await filesResponse.json();
+        for (const file of fileList.files) {
+          const deleteResponse = await fetch(new URL(`/api/uploads/delete/${file._id}`, baseUrl), {
+            method: "DELETE",
+            headers: { cookie }
+          });
+          assert.equal(deleteResponse.status, 200);
+        }
+      }
       await client.db(databaseName).collection("users").deleteOne({ email });
     } finally {
       await client.close();
@@ -68,7 +84,7 @@ test("the deployed service routes support auth, profile, and service health chec
     body: JSON.stringify({ email, password })
   });
   assert.equal(login.response.status, 200);
-  const cookie = login.response.headers.get("set-cookie")?.split(";")[0];
+  cookie = login.response.headers.get("set-cookie")?.split(";")[0];
   assert.ok(cookie, "login should set the authentication cookie");
 
   const profile = await requestJson("/api/settings/me", {
@@ -96,4 +112,20 @@ test("the deployed service routes support auth, profile, and service health chec
   });
   assert.equal(files.response.status, 200);
   assert.ok(Array.isArray(files.body.files));
+
+  const form = new FormData();
+  form.set("file", new Blob(["upload smoke test"], { type: "text/plain" }), `${username}.txt`);
+  const uploadResponse = await requestJson("/api/uploads/upload", {
+    method: "POST",
+    headers: { cookie },
+    body: form
+  });
+  assert.equal(uploadResponse.response.status, 201);
+  assert.equal(uploadResponse.body.file.originalName, `${username}.txt`);
+
+  const downloadResponse = await fetch(new URL(`/api/uploads/download/${username}.txt`, baseUrl), {
+    headers: { cookie }
+  });
+  assert.equal(downloadResponse.status, 200);
+  assert.equal(await downloadResponse.text(), "upload smoke test");
 });

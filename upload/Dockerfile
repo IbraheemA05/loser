@@ -3,6 +3,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
+RUN apk add --no-cache file gzip unzip
+
 COPY upload/package.json upload/package-lock.json ./
 RUN npm ci --omit=dev
 

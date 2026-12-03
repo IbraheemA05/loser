@@ -4,20 +4,22 @@ This document outlines the intentional security vulnerabilities present in this 
 
 ## Auth Service (Port 3000)
 
+The hardcoded JWT secret fallback remains for local lab runs. The Vercel auth container explicitly requires `JWT_SECRET` and `APP_BASE_URL` at runtime; this deployment guard does not make the application's other authentication behavior production-safe.
+
 ### 1. Plaintext Password Storage
-**Location:** `auth/authController.js:69`, `auth/authController.js:242`
+**Location:** `auth/authController.js:97-104`, `auth/authController.js:289-296`
 **Severity:** CRITICAL
 **Description:** Passwords are stored in plaintext in the database without any hashing or encryption.
 **Exploit:** Database compromise leads to immediate credential theft.
 
 ### 2. Weak Password Comparison
-**Location:** `auth/authController.js:98`
+**Location:** `auth/authController.js:131-134`
 **Severity:** HIGH
 **Description:** Direct string comparison for password validation without constant-time comparison.
 **Exploit:** Susceptible to timing attacks to enumerate valid passwords.
 
 ### 3. Weak Isolation on Dual-Use Endpoint (NEW)
-**Location:** `auth/authController.js:188-255`
+**Location:** `auth/authController.js:229-283`
 **Severity:** CRITICAL
 **Description:** The `/reset-password` endpoint accepts THREE different authentication methods:
 - Path 1: JWT token from cookies (authenticated users)
@@ -43,7 +45,7 @@ curl -X POST http://localhost:3000/reset-password \
 ```
 
 ### 4. Information Leakage
-**Location:** `auth/authController.js:150`
+**Location:** `auth/authController.js:193`
 **Severity:** MEDIUM
 **Description:** Reset tokens are logged to console in DEBUG messages.
 **Exploit:** Server logs may expose password reset tokens.
@@ -51,7 +53,7 @@ curl -X POST http://localhost:3000/reset-password \
 ## Settings Service (Port 4000)
 
 ### 1. Mass Assignment Vulnerability
-**Location:** `setting/userSetting.js:177`
+**Location:** `setting/userSetting.js:173-180`
 **Severity:** CRITICAL
 **Description:** Takes entire `req.body` as `userId` instead of `req.user.id` in settings reset endpoint.
 **Exploit:** Attacker can reset ANY user's settings by manipulating the request body.
@@ -65,12 +67,12 @@ curl -X POST http://localhost:4000/settings/reset \
 ```
 
 ### 2. Username Change Validation (Fixed)
-**Location:** `setting/userSetting.js:96-144`
+**Location:** `setting/userSetting.js:94-142`
 **Severity:** INFO
 **Description:** The previous logic error (comparing the new username after the update, which made every rename fail) has been fixed. The endpoint now trims the input, returns `400` when the username is unchanged, `409` when it is already taken, and `200` only on a real rename. No security vulnerability remains in this handler.
 
 ### 3. Plaintext Password Storage
-**Location:** `setting/userSetting.js:159-162`
+**Location:** `setting/userSetting.js:157-160`
 **Severity:** CRITICAL
 **Description:** Password changes store plaintext passwords.
 **Exploit:** Same as auth service - database compromise leads to credential theft.
@@ -138,16 +140,20 @@ The function body after `_$$ND_FUNC$$_` is evaluated and run (the trailing `()` 
 
 ## File Upload Service (Port 6000)
 
+Local Compose uses disk-backed uploads; Vercel uses a private Blob store and temporary files for processing. The app still exposes its existing public file route. Filesystem-specific behavior can differ by provider, so use Compose when an exercise depends on local disk paths.
+
+On Vercel, `/download/:filename` resolves a MongoDB file record and reads its Blob rather than joining a request path to a local upload directory. The local-disk path traversal exercise is therefore not equivalent in Blob mode. The unauthenticated public-file route remains public, `/view` still reads from the service filesystem, and extraction still writes to a local temporary/container path. Existing database records that point to an old container disk are not automatically moved into Blob.
+
 ### 1. Unrestricted File Upload
-**Location:** `upload/uploadService.js:59-78`, `upload/uploadService.js:87-116`
+**Location:** `upload/uploadService.js:61-65`, `upload/uploadService.js:95-123`
 **Severity:** CRITICAL
-**Description:** The `/upload` endpoint performs no validation on file types, extensions, or content. It also uses the original filename provided by the user.
+**Description:** The `/upload` endpoint performs no validation on file types, extensions, sizes, or content. Local disk storage uses the original filename; Vercel Blob stores a generated key while retaining the original filename as metadata.
 **Exploit:** Upload malicious scripts (webshells), executables, or HTML files for Stored XSS.
 
 ### 2. Path Traversal
-**Location:** `upload/uploadService.js:125-132`
+**Location:** `upload/uploadService.js:145-155`
 **Severity:** HIGH
-**Description:** The `/download/:filename` endpoint joins the user-provided filename directly with the upload directory path without sanitization.
+**Description:** In local mode, `/download/:filename` joins the user-provided filename directly with the upload directory path without sanitization. In Vercel Blob mode, it resolves the filename through MongoDB metadata and reads the referenced Blob instead of joining it to a local upload directory.
 **Exploit:** Download arbitrary files from the server filesystem (e.g., `/etc/passwd`).
 
 **Exploit Example:**
@@ -157,7 +163,7 @@ curl "http://localhost:6000/download/..%2F..%2F..%2Fetc%2Fpasswd" \
 ```
 
 ### 3. Command Injection
-**Location:** `upload/uploadService.js:191-209`
+**Location:** `upload/uploadService.js:213-245`
 **Severity:** CRITICAL
 **Description:** The `/process/:fileId` endpoint uses the filename in shell commands (`file`, `gzip`, `md5sum`) without sanitization.
 **Exploit:** Execute arbitrary system commands.
@@ -166,19 +172,19 @@ curl "http://localhost:6000/download/..%2F..%2F..%2Fetc%2Fpasswd" \
 Upload a file named `; cat /etc/passwd #.txt` and then trigger the process endpoint.
 
 ### 4. Insecure Direct Object Reference (IDOR)
-**Location:** `upload/uploadService.js:235-252`
+**Location:** `upload/uploadService.js:279-297`
 **Severity:** HIGH
 **Description:** The `/delete/:fileId` endpoint allows deleting any file by ID without checking ownership.
 **Exploit:** Delete files belonging to other users.
 
 ### 5. Public Access / Information Disclosure
-**Location:** `upload/uploadService.js:283-298`
+**Location:** `upload/uploadService.js:329-350`
 **Severity:** MEDIUM
 **Description:** The `/public/:filename` endpoint exposes files without any authentication.
 **Exploit:** Access sensitive uploaded files if filenames are guessed or leaked.
 
 ### 6. Zip Slip / Command Injection
-**Location:** `upload/uploadService.js:317-325`
+**Location:** `upload/uploadService.js:357-381`
 **Severity:** CRITICAL
 **Description:** The `/extract` endpoint extracts archives using `unzip` with user-controlled paths, allowing files to be written outside the target directory (Zip Slip) and vulnerable to command injection via the filename/path.
 

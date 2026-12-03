@@ -9,9 +9,13 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const { exec } = require("child_process");
+const { promisify } = require("node:util");
+const { createFileStorage } = require("./storage");
 
 const app = express();
 const PORT = process.env.PORT || 6000;
+const execAsync = promisify(exec);
+const fileStorage = createFileStorage({ provider: process.env.UPLOAD_STORAGE });
 
 app.use(express.json());
 app.use(cookieParser());
@@ -67,33 +71,26 @@ function authenticateToken(req, res, next) {
   });
 }
 
-// VULNERABILITY: Unrestricted File Upload
-// No file type validation, size limits, or content validation
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    const uploadDir = path.join(__dirname, 'uploads');
-    
-    // Create uploads directory if it doesn't exist
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-    
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    // VULNERABILITY: Uses original filename without sanitization
-    // Allows path traversal characters like ../, special characters, etc.
-    const filename = file.originalname;
-    console.log(`[UPLOAD] Saving file as: ${filename}`);
-    cb(null, filename);
-  }
-});
+// VULNERABILITY: No file size limit, no file type restrictions, or content validation.
+const upload = multer({ storage: fileStorage.multerStorage });
 
-// VULNERABILITY: No file size limit, no file type restrictions
-const upload = multer({ 
-  storage: storage,
-  // Intentionally missing: limits, fileFilter
-});
+function streamStoredFile(response, stream, { filename, mimetype, attachment = false }) {
+  if (mimetype) {
+    response.type(mimetype);
+  }
+  if (attachment) {
+    response.attachment(filename);
+  }
+  stream.on("error", (error) => {
+    console.error("File stream error:", error);
+    if (!response.headersSent) {
+      response.status(500).json({ message: "File retrieval failed" });
+    } else {
+      response.destroy(error);
+    }
+  });
+  stream.pipe(response);
+}
 
 // VULNERABILITY: Unrestricted file upload endpoint
 app.post("/upload", authenticateToken, upload.single('file'), async (req, res) => {
@@ -118,7 +115,7 @@ app.post("/upload", authenticateToken, upload.single('file'), async (req, res) =
     const fileRecord = new File({
       userId: req.user.id,
       originalName: req.file.originalname,
-      filename: req.file.filename,
+      filename: req.file.originalname,
       mimetype: req.file.mimetype,
       size: req.file.size,
       path: req.file.path,
@@ -150,25 +147,32 @@ app.post("/upload", authenticateToken, upload.single('file'), async (req, res) =
 app.get("/download/:filename", authenticateToken, async (req, res) => {
   try {
     const { filename } = req.params;
+    const fileRecord = fileStorage.provider === "local"
+      ? null
+      : await File.findOne({ filename }).sort({ createdAt: -1 });
+    // VULNERABILITY: No path sanitization or ownership check in local lab mode.
+    const filePath = fileStorage.provider === "local"
+      ? path.join(__dirname, "uploads", filename)
+      : fileRecord?.path;
 
-    // VULNERABILITY: No path sanitization - allows ../../../etc/passwd style attacks
-    const filePath = path.join(__dirname, 'uploads', filename);
-    
     console.log(`[DOWNLOAD] User ${req.user.username} requesting: ${filename}`);
-    console.log(`[DOWNLOAD] Resolved path: ${filePath}`);
+    console.log(`[DOWNLOAD] Resolved storage path: ${filePath}`);
 
-    // VULNERABILITY: No verification that path is within uploads directory
-    if (!fs.existsSync(filePath)) {
+    const stream = filePath ? await fileStorage.open(filePath) : null;
+    if (!stream) {
       return res.status(404).json({ message: "File not found" });
     }
 
-    // Update download count (if file exists in DB)
     await File.findOneAndUpdate(
       { filename: filename },
       { $inc: { downloadCount: 1 } }
     );
 
-    res.download(filePath, filename);
+    streamStoredFile(res, stream, {
+      filename,
+      mimetype: fileRecord?.mimetype,
+      attachment: true
+    });
   } catch (error) {
     console.error("Download error:", error);
     res.status(500).json({ message: "Download failed" });
@@ -218,14 +222,19 @@ app.post("/process/:fileId", authenticateToken, async (req, res) => {
       return res.status(404).json({ message: "File not found" });
     }
 
-    // VULNERABILITY: Uses filename in shell command without sanitization
     const filename = fileRecord.filename;
-    const filePath = path.join(__dirname, 'uploads', filename);
+    const temporaryFile = await fileStorage.materialize(fileRecord.path, filename);
+    if (!temporaryFile) {
+      return res.status(404).json({ message: "File not found" });
+    }
 
+    // VULNERABILITY: Uses filename in shell commands without sanitization.
+    const filePath = fileStorage.provider === "local"
+      ? path.join(__dirname, "uploads", filename)
+      : temporaryFile.path;
     let command;
     switch (operation) {
       case "info":
-        // VULNERABILITY: Command injection via filename
         command = `file "${filePath}"`;
         break;
       case "compress":
@@ -235,28 +244,32 @@ app.post("/process/:fileId", authenticateToken, async (req, res) => {
         command = `md5sum "${filePath}"`;
         break;
       default:
+        await temporaryFile.cleanup();
         return res.status(400).json({ message: "Invalid operation" });
     }
 
     console.log(`[PROCESS] Executing: ${command}`);
-
-    // VULNERABILITY: Executes shell command with user-controlled input
-    exec(command, (error, stdout, stderr) => {
-      if (error) {
-        console.error("Process error:", error);
-        return res.status(500).json({ 
-          message: "Processing failed",
-          error: error.message,
-          stderr: stderr
-        });
-      }
-
+    try {
+      const { stdout } = await execAsync(command);
       res.status(200).json({
         message: "File processed successfully",
-        operation: operation,
+        operation,
         output: stdout
       });
-    });
+    } catch (error) {
+      console.error("Process error:", error);
+      res.status(500).json({
+        message: "Processing failed",
+        error: error.message,
+        stderr: error.stderr
+      });
+    } finally {
+      try {
+        await temporaryFile.cleanup();
+      } catch (cleanupError) {
+        console.error("Temporary file cleanup error:", cleanupError);
+      }
+    }
   } catch (error) {
     console.error("Process error:", error);
     res.status(500).json({ message: "Server error" });
@@ -278,10 +291,7 @@ app.delete("/delete/:fileId", authenticateToken, async (req, res) => {
     // Any authenticated user can delete any other user's files
     console.log(`[DELETE] User ${req.user.username} deleting file owned by userId: ${fileRecord.userId}`);
 
-    // Delete physical file
-    if (fs.existsSync(fileRecord.path)) {
-      fs.unlinkSync(fileRecord.path);
-    }
+    await fileStorage.remove(fileRecord.path);
 
     // Delete database record
     await File.findByIdAndDelete(fileId);
@@ -323,15 +333,21 @@ app.get("/public/:filename", async (req, res) => {
     const { filename } = req.params;
 
     // VULNERABILITY: Path traversal in public endpoint
-    const filePath = path.join(__dirname, 'uploads', filename);
+    const filePath = fileStorage.provider === "local"
+      ? path.join(__dirname, "uploads", filename)
+      : (await File.findOne({ filename }).sort({ createdAt: -1 }))?.path;
 
     console.log(`[PUBLIC] Anonymous access to: ${filename}`);
 
-    if (!fs.existsSync(filePath)) {
+    const stream = filePath ? await fileStorage.open(filePath) : null;
+    if (!stream) {
       return res.status(404).json({ message: "File not found" });
     }
 
-    res.sendFile(filePath);
+    const fileRecord = fileStorage.provider === "local"
+      ? await File.findOne({ filename }).sort({ createdAt: -1 })
+      : null;
+    streamStoredFile(res, stream, { filename, mimetype: fileRecord?.mimetype });
   } catch (error) {
     console.error("Public access error:", error);
     res.status(500).json({ message: "Access failed" });
@@ -346,33 +362,44 @@ app.post("/extract", authenticateToken, upload.single('archive'), async (req, re
       return res.status(400).json({ message: "No archive uploaded" });
     }
 
-    const extractPath = req.body.extractPath || path.join(__dirname, 'uploads', 'extracted');
-
-    // VULNERABILITY: User-controlled extraction path
-    console.log(`[EXTRACT] Extracting ${req.file.originalname} to ${extractPath}`);
-
-    // Create extraction directory
-    if (!fs.existsSync(extractPath)) {
-      fs.mkdirSync(extractPath, { recursive: true });
+    const temporaryArchive = await fileStorage.materialize(req.file.path, req.file.originalname);
+    if (!temporaryArchive) {
+      return res.status(404).json({ message: "Archive not found" });
     }
+    try {
+      const extractPath = req.body.extractPath || path.join(__dirname, "uploads", "extracted");
 
-    // VULNERABILITY: Command injection via archive name and path
-    const command = `unzip -o "${req.file.path}" -d "${extractPath}"`;
-    
-    exec(command, (error, stdout, stderr) => {
-      if (error) {
-        return res.status(500).json({ 
-          message: "Extraction failed",
-          error: error.message 
-        });
+      // VULNERABILITY: User-controlled extraction path
+      console.log(`[EXTRACT] Extracting ${req.file.originalname} to ${extractPath}`);
+
+      // Create extraction directory
+      if (!fs.existsSync(extractPath)) {
+        fs.mkdirSync(extractPath, { recursive: true });
       }
 
-      res.status(200).json({
-        message: "Archive extracted successfully",
-        path: extractPath,
-        output: stdout
-      });
-    });
+      // VULNERABILITY: Command injection via archive name and path
+      const command = `unzip -o "${temporaryArchive.path}" -d "${extractPath}"`;
+
+      try {
+        const { stdout } = await execAsync(command);
+        res.status(200).json({
+          message: "Archive extracted successfully",
+          path: extractPath,
+          output: stdout
+        });
+      } catch (error) {
+        res.status(500).json({
+          message: "Extraction failed",
+          error: error.message
+        });
+      }
+    } finally {
+      try {
+        await temporaryArchive.cleanup();
+      } catch (cleanupError) {
+        console.error("Temporary archive cleanup error:", cleanupError);
+      }
+    }
   } catch (error) {
     console.error("Extract error:", error);
     res.status(500).json({ message: "Server error" });

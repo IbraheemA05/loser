@@ -13,7 +13,7 @@ This document provides essential information for agentic coding assistants worki
 
 ### Individual Service Commands & Tests
 
-**Tests**: The root `npm test` command uses Node's built-in test runner. It requires the Compose stack and local MongoDB to be running; it checks health/readiness, malformed JSON, signup/login, settings, notifications, and uploads.
+**Tests**: The root `npm test` command uses Node's built-in test runner. Install upload dependencies with `npm ci --prefix upload`; endpoint smoke tests also require the Compose stack and local MongoDB to be running. Tests cover auth runtime configuration, upload storage providers, health/readiness, malformed JSON, signup/login, settings, notifications, and uploads.
 - **Run migrations**: `MONGO_URI=mongodb://127.0.0.1:27017/microservices MONGO_DB_NAME=microservices npm run migrate`
 - `db/migrate.js` requires explicit environment variables and does not load a root `.env`; migrations are recorded and safe to rerun.
 - **To lint**: No linter is configured. Follow the code style below strictly.
@@ -36,6 +36,7 @@ This document provides essential information for agentic coding assistants worki
 - **Migrations**: `npm run migrate` with `MONGO_URI` set explicitly.
 - **Connection**: Services require `MONGO_URI`; health checks report unavailable until MongoDB is connected.
 - **Compose**: Uses local-only defaults and `.env.example`; ignored service `.env` files are not overlaid automatically.
+- **Vercel**: Deployments use Vercel Git integration and the `Dockerfile.vercel` entrypoints. Configure Atlas, the shared JWT secret, the auth public URL, and a linked private Blob store in Vercel; do not commit deployment credentials.
 
 ## Code Style Guidelines
 
@@ -91,6 +92,8 @@ const userSchema = new mongoose.Schema({
 ## Environment Variables (.env)
 - `MONGO_URI`: Connection string.
 - `JWT_SECRET`: Secret for tokens.
+- `APP_BASE_URL`: Public app origin for password-reset email links.
+- `UPLOAD_STORAGE`: `local` for Compose or `vercel-blob` for the Vercel upload container.
 - `NODE_ENV`: `development` or `production`.
 - `PORT`: Service port (3000/4000).
 - Never inspect, print, or commit local `.env` files. Use `.env.example` for safe placeholders and secret stores for real credentials.

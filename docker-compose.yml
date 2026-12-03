@@ -173,6 +173,7 @@ services:
       JWT_SECRET: ${COMPOSE_JWT_SECRET:-local-development-only-change-me}
       NODE_ENV: development
       PORT: "6000"
+      UPLOAD_STORAGE: local
     volumes:
       - upload_data:/app/uploads
     networks:
