@@ -1,2 +1,0 @@
-''Microservice-Vulnerable application''
-
